@@ -1,0 +1,40 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    # GitHub-hosted only: this is a public repo, so no self-hosted runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Python tests
+        # test_dspvoice207m4_release needs the stock firmware and runs only by hand.
+        run: |
+          python3 - <<'PY'
+          import sys, unittest
+          def keep(suite):
+              out = unittest.TestSuite()
+              for t in suite:
+                  if isinstance(t, unittest.TestSuite):
+                      out.addTest(keep(t))
+                  elif not type(t).__module__.startswith('test_dspvoice207m4_release'):
+                      out.addTest(t)
+              return out
+          suite = keep(unittest.defaultTestLoader.discover('tests', pattern='test_*.py'))
+          sys.exit(not unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful())
+          PY
+      - name: Web tests
+        run: |
+          for f in tests/test_web_installer.mjs tests/test_web_loader.mjs tests/test_web_loader_modules.mjs tests/test_web_modules.mjs; do
+            echo "== $f"; node "$f"
+          done
