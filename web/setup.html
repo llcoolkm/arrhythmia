@@ -40,8 +40,8 @@ a.button { padding:8px 16px; border-radius:6px; border:1px solid var(--accent); 
 .items li span { color:var(--muted); text-align:right; } .items li span.ok { color:var(--ok); } .items li span.warn { color:var(--warn); } .items li span.bad { color:var(--bad); } .items li span.busy { color:var(--accent); }
 .pack-grid { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:6px; margin:10px 0; }
 .pack-grid button { padding:6px 2px; min-height:64px; overflow-wrap:anywhere; font-size:.85em; line-height:1.25; }
-.pack-grid button[aria-pressed="true"], #pack-factory[aria-pressed="true"] { outline:2px solid var(--accent); }
-.pack-grid .pe { font-weight:600; margin-top:2px; } .pack-grid .changed .pe, #pack-factory.changed { color:var(--accent); }
+.pack-grid button[aria-pressed="true"] { outline:2px solid var(--accent); }
+.pack-grid .pe { font-weight:600; margin-top:2px; } .pack-grid .changed .pe { color:var(--accent); }
 @media (max-width:520px) { .pack-grid { grid-template-columns:repeat(4, minmax(0, 1fr)); } }
 .nav { display:flex; justify-content:space-between; gap:8px; margin-top:22px; }
 .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
@@ -114,7 +114,6 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 <h2>Select an engine for each pack</h2>
 <p>A pack is a set of projects and samples. The pads below are the pads of <b>Shift + Projects</b> on the unit. Select a pack, then select its engine. The engine plays on Track 8; <b>Samples</b> keeps the samples of the pack.</p>
 <div id="sounds"></div>
-<div class="row"><button id="pack-factory"></button></div>
 <div id="packgrid" class="pack-grid" aria-label="Packs"></div>
 <div id="packpick" class="row"></div>
 </div>
@@ -497,18 +496,12 @@ function sounds() {
   if (!files.length) box.appendChild(el('p', 'No engines on the card. To load them, select Back twice.', 'warn'));
   if (!packs.length) box.appendChild(el('p', 'No packs on the card. Add packs with Novation Components. The factory pack works without them.', 'warn'));
   const select = r => { selKey = rowKey(r); sounds(); };
-  const f = $('pack-factory');
-  f.hidden = !d;
-  if (d) {
-    f.textContent = `Factory pack: ${engineLabel(valOf(d))}`; f.title = 'Also plays in packs without their own choice.';
-    f.className = valOf(d) !== curOf(d) ? 'changed' : ''; f.setAttribute('aria-pressed', String(selKey === rowKey(d)));
-    f.disabled = S.busy || !LL.writable(d, S.snapshot); f.onclick = () => select(d);
-  }
   const grid = $('packgrid'); grid.replaceChildren();
   for (let pad = 1; pad <= 32; pad++) {
-    const r = packs.find(x => x.pad === pad), b = el('button');
+    // pad 1 is the factory pack: the unit's default setting holds its engine
+    const r = packs.find(x => x.pad === pad) || (pad === 1 ? d : null), b = el('button');
     b.appendChild(el('strong', String(pad)));
-    b.appendChild(el('div', r ? (r.name || 'Pack') : 'Empty'));
+    b.appendChild(el('div', r ? (r.type === 3 ? 'Factory' : r.name || 'Pack') : 'Empty'));
     if (r) { b.appendChild(el('div', engineLabel(valOf(r)), 'pe')); if (valOf(r) !== curOf(r)) b.className = 'changed'; b.onclick = () => select(r); }
     b.disabled = S.busy || !r || !LL.writable(r, S.snapshot);
     b.setAttribute('aria-pressed', String(!!r && selKey === rowKey(r)));
@@ -522,7 +515,8 @@ function sounds() {
   for (const [v, t] of opts) { const o = el('option', t); o.value = v; sel.appendChild(o); }
   sel.value = valOf(r); sel.disabled = S.busy;
   sel.onchange = () => { if (sel.value === curOf(r)) choice.delete(selKey); else choice.set(selKey, sel.value); sounds(); };
-  pick.append(el('b', r.type === 3 ? 'Factory pack' : `Pack ${r.pad}${r.name ? `: ${r.name}` : ''}`), sel);
+  pick.append(el('b', r.type === 3 ? 'Pack 1: Factory' : `Pack ${r.pad}${r.name ? `: ${r.name}` : ''}`), sel);
+  if (r.type === 3) pick.appendChild(el('span', 'Also used by packs without their own engine.', 'sub'));
 }
 async function saveSounds() {
   for (const [key, v] of [...choice]) {
