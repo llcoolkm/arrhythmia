@@ -43,7 +43,7 @@ Arrhythmia is not affiliated with Novation or Focusrite. Novation and Focusrite 
 |---|---|
 | Install the firmware | [Install](#install), below |
 | Put the engines on the card | [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html): **Connect MIDI**, **Scan card**, **Put engines on the card** |
-| Change the engine of a pack | [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html): **Scan card**, click the pack, choose the engine, **Save choice**. On the unit: save the project, then **Shift + Projects**, the pad of the pack, **Play** |
+| Change the engine of a pack | [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html): **Scan card**, click the pack, choose the engine, **Save choice**. On the unit: load the pack |
 | Play samples on a pack again | The same, but choose **Samples** |
 | Play the engine | Select **Track 8** and play the pads |
 | Choose a sound or preset | **Track 8**, **Sample**, a pad. **Down** and **Up** change the page |
