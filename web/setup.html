@@ -73,27 +73,27 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 
 <div data-step="3" hidden>
 <h2>Install the firmware</h2>
-<p>Select <b>Install</b>. When <b>Play</b> flashes on the unit, press <b>Play</b>. Keep this tab open.</p>
+<p>Select <b>Install</b>. When <b>Play</b> flashes on the unit, press <b>Play</b>. The unit then installs the firmware: it goes dark for about 10 seconds and starts with the new firmware. Keep this tab open.</p>
 <div class="row"><button id="install" class="primary" disabled>Install</button></div>
 <div id="prompt"></div>
 </div>
 
 <div data-step="4" hidden>
-<h2>Put the sounds on the card</h2>
-<p>This puts all sounds and modules on the microSD card of the unit. Your own files stay on the card. Stop playback on the unit, then select <b>Start</b>.</p>
+<h2>Put the engines and modules on the card</h2>
+<p>This puts all engines and modules on the microSD card of the unit. Your own files stay on the card. Stop playback on the unit, then select <b>Start</b>.</p>
 <div class="row"><button id="card" class="primary">Start</button></div>
 </div>
 
 <div data-step="5" hidden>
-<h2>Choose a sound for each pack</h2>
-<p>The sound you choose is the sound of Track 8. A pack is a set of projects and samples; <b>Shift + Projects</b> on the unit shows them.</p>
+<h2>Choose an engine for each pack</h2>
+<p>The engine you choose plays on Track 8. <b>Samples</b> keeps the samples of the pack. A pack is a set of projects and samples; <b>Shift + Projects</b> on the unit shows them.</p>
 <div id="sounds"></div>
 </div>
 
 <div data-step="6" hidden>
 <h2>Done</h2>
 <ol><li>Turn the unit off and on.</li><li>Select <b>Track 8</b> and play the pads.</li></ol>
-<p class="sub">To change a sound later, open this setup again.</p>
+<p class="sub">To change an engine later, open this setup again.</p>
 </div>
 
 <div id="note"></div>
@@ -225,7 +225,7 @@ $('install').onclick = async () => {
       else if (k === 'ready') { prompt(false); status('Sending the firmware'); }
       else if (k === 'progress') { if (d.n % 64 === 0 || d.n === d.writes) { $('bar').value = d.n / d.writes; status(`Firmware: ${d.n} / ${d.writes} blocks`); } }
       else if (k === 'finish') status('The unit checks the firmware...');
-      else if (k === 'installing') status('The unit installs the firmware and restarts. Do not unplug.', 'ok');
+      else if (k === 'installing') status('The unit installs the firmware: it goes dark for about 10 seconds. Do not unplug.', 'ok');
       if (k !== 'progress') log(`${k} ${d ? JSON.stringify(d).slice(0, 120) : ''}`);
       draw();
     } });
@@ -269,7 +269,7 @@ async function scan(actions) {
 }
 async function catalogue(build) {
   const res = await fetch('engines/index.json', { cache: 'no-cache' });
-  if (!res.ok) throw new Error(`the list of sounds (HTTP ${res.status})`);
+  if (!res.ok) throw new Error(`the list of engines (HTTP ${res.status})`);
   const entries = LL.catalogue(await res.json()).filter(e => e.status === 'official');
   S.catalogue = new Map();
   for (const entry of entries) {
@@ -306,7 +306,7 @@ async function setupCard() {
     S.sending = '';
     if (!r.ok) return stop(`${it.entry.name} is not on the card. Select Start again.`);
   }
-  note('Sounds: on the card.', 'ok');
+  note('Engines: on the card.', 'ok');
   const desired = [];
   try {
     for (const a of ML.MODULE_ASSETS) {
@@ -367,12 +367,12 @@ async function saveSounds() {
     if (sel.disabled || sel.value === sel.dataset.was) continue;
     const r = S.snapshot?.rows.find(x => x.type === +sel.dataset.type && x.selector === +sel.dataset.selector);
     const name = sel.value === 'samples' ? null : LL.engineName(sel.value);
-    const res = r ? await actions.act('Save the sound', c => LL.pointer(c, r, name, S.snapshot)) : { ok: false };
+    const res = r ? await actions.act('Save the engine choice', c => LL.pointer(c, r, name, S.snapshot)) : { ok: false };
     const snap = res.ok ? await scan(actions) : null;
     if (!snap) { note('Not saved. Select Back, then Start again.', 'bad'); return false; }
     sel.dataset.was = sel.value;
   }
-  status('Sounds saved.', 'ok'); return true;
+  status('Engine choices saved.', 'ok'); return true;
 }
 
 // ---- navigation: 1 file, 2 connect, 3 install, 4 card, 5 sounds, 6 done
