@@ -37,15 +37,24 @@ Arrhythmia is not affiliated with Novation or Focusrite. Novation and Focusrite 
 * **Loader.** A web page that puts engines and modules on the microSD card over USB
   ([loader](https://llcoolkm.github.io/arrhythmia/web/loader.html)).
 
-## Change the engine of a pack
+## Quick how-to
 
-1. Connect the unit by USB. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html) in Chrome.
-2. Click **Connect MIDI**, then **Scan card**.
-3. Click the pack in the grid (its folder name, for example `05_Keys`).
-4. Choose the engine, or **Samples**. Click **Save choice**.
-5. On the unit, save your project. Then load the pack again: **Shift + Projects**, the pad of the pack, **Play**.
+| To | Do this |
+|---|---|
+| Install the firmware | [Install](#install), below |
+| Put the engines on the card | [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html): **Connect MIDI**, **Scan card**, **Put engines on the card** |
+| Change the engine of a pack | [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html): **Scan card**, click the pack, choose the engine, **Save choice**. On the unit: save the project, then **Shift + Projects**, the pad of the pack, **Play** |
+| Play samples on a pack again | The same, but choose **Samples** |
+| Play the engine | Select **Track 8** and play the pads |
+| Choose a sound or preset | **Track 8**, **Sample**, a pad. **Down** and **Up** change the page |
+| Open the engine page | **Shift + Track 8**. **Down** and **Up** change the page |
+| Turn scales on for a track | **Shift + Track 8**, **Down** to the scale page, the top-row pad of the track |
+| Use the arpeggiator | **Shift + Track 8**, **Down** to the arp page |
+| Start a module | **Shift + Sample Rec**, a lit pad |
+| Stop a module | **Shift + Sample Rec** |
+| Go back to stock | Installer page: **Back to stock** |
 
-Track 8 now plays the engine. One pack plays one engine. The unit has no engine menu.
+One pack plays one engine. The unit has no engine menu.
 
 ## Bug fixes
 
