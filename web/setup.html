@@ -98,7 +98,7 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 
 <div data-step="4" hidden>
 <h2>Load the engines</h2>
-<p>An engine is an instrument for Track 8. This step loads the engine files onto the microSD card of the unit, over the USB cable. In step 6 you choose an engine for each pack.</p>
+<p>An engine is an instrument for Track 8. This step loads the engine files onto the microSD card of the unit, over the USB cable. In step 6 you select an engine for each pack.</p>
 <div class="items"><ul id="items-engines"></ul></div>
 <div class="row"><button id="load-engines" class="primary">Read the card</button></div>
 </div>
@@ -111,8 +111,8 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 </div>
 
 <div data-step="6" hidden>
-<h2>Choose an engine for each pack</h2>
-<p>A pack is a set of projects and samples. The pads below are the pads of <b>Shift + Projects</b> on the unit. Select a pack, then choose its engine. The engine plays on Track 8; <b>Samples</b> keeps the samples of the pack.</p>
+<h2>Select an engine for each pack</h2>
+<p>A pack is a set of projects and samples. The pads below are the pads of <b>Shift + Projects</b> on the unit. Select a pack, then select its engine. The engine plays on Track 8; <b>Samples</b> keeps the samples of the pack.</p>
 <div id="sounds"></div>
 <div class="row"><button id="pack-factory"></button></div>
 <div id="packgrid" class="pack-grid" aria-label="Packs"></div>
@@ -366,9 +366,10 @@ async function cardReady(again) {
 function engineStates() {
   for (const [file, it] of S.catalogue) {
     const row = S.snapshot.rows.find(r => r.type === 2 && r.file.toLowerCase() === file), st = LL.engineState(row, it.asset);
-    if (st.action === 'Remove from card') item('engines', file, it.entry.name, 'up to date', 'ok');
-    else if (st.action === 'Put on card') item('engines', file, it.entry.name, 'not on the card', '', true);
-    else item('engines', file, it.entry.name, 'other version on the card', 'warn', true);
+    const name = `${it.entry.name} ${it.asset.version}`;   // the version this setup loads
+    if (st.action === 'Remove from card') item('engines', file, name, 'up to date', 'ok');
+    else if (st.action === 'Put on card') item('engines', file, name, 'not on the card', '', true);
+    else item('engines', file, name, `on the card: ${LL.versionText(row.build)}`, 'warn', true);
   }
 }
 async function engines() {
@@ -480,7 +481,7 @@ function engineOk(file) {
   return S.catalogue.has(file) && !!row && row.compatible === 1 && row.kind >= 1 && row.kind <= 127 &&
          (S.build < CRE3USB.policy.minimum_app_build || row.engineFormat === 'CRE3');
 }
-// Step 6: the 32 pads of the Packs view; select one, choose its engine. Choices are written by Save and continue.
+// Step 6: the 32 pads of the Packs view; select one, then its engine. Choices are written by Save and continue.
 const choice = new Map();   // `${type}:${selector}` -> 'samples' or an engine file
 let selKey = null;
 const rowKey = r => `${r.type}:${r.selector}`;
