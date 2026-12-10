@@ -30,6 +30,7 @@ main { max-width:760px; margin:0 auto; padding:24px 16px 120px; }
 .chip b { font-weight:600; }
 .chip.ok b { color:var(--ok); } .chip.warn b { color:var(--warn); } .chip.bad b { color:var(--bad); } .chip.busy b { color:var(--accent); }
 h1 { font-size:1.4em; margin:0 0 4px; }
+.setup-link { background:var(--card); border:1px solid var(--accent); border-radius:8px; padding:10px 14px; margin:8px 0 14px; }
 body.setup main > :not(#wiz) { display:none; }
 #wiz .steps { color:var(--muted); font-size:.9em; margin:0 0 6px; }
 #wiz h2 { font-size:1.3em; margin:0 0 10px; }
@@ -94,6 +95,7 @@ progress { width:100%; height:18px; }
 <div class="nav"><button id="wiz-back">Back</button><button id="wiz-next" class="primary" disabled>Next</button></div>
 </section>
 <h1>Arrhythmia: loader</h1>
+<p class="setup-link"><b>New to Arrhythmia?</b> <a href="index.html?setup">Use the setup</a>: it installs everything, step by step.</p>
 <p class="sub">Manage the engines and modules on the unit's microSD card over USB. To update the firmware, use the <a href="index.html">installer page</a>.</p>
 
 <section>
