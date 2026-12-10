@@ -125,7 +125,8 @@ function draw() {
   for (const v of document.querySelectorAll('.ver')) v.textContent = version;
   const current = S.bootOk && S.app === fwLabel;
   $('connect').disabled = S.busy;
-  $('install').disabled = S.busy || !S.payload;
+  $('install').disabled = S.busy || !S.payload || S.fwDone;
+  $('install').textContent = S.fwDone ? 'Installed' : 'Install';
   $('stock').disabled = S.busy; $('pick').disabled = S.busy;
   $('card').disabled = S.busy;
   $('back').disabled = S.busy || S.step === 1; $('skip').disabled = S.busy;
