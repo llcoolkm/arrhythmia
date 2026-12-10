@@ -35,7 +35,8 @@ a.button { padding:8px 16px; border-radius:6px; border:1px solid var(--accent); 
 .items { max-width:420px; }
 .items h3 { font-size:1em; margin:6px 0 0; } .items p { margin:0 0 4px; }
 .items ul { list-style:none; padding:0; margin:0; }
-.items li { display:flex; justify-content:space-between; gap:8px; padding:3px 0; border-bottom:1px solid var(--line); }
+.items li { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; padding:3px 0; border-bottom:1px solid var(--line); }
+#items-engines li { grid-template-columns:minmax(0, 1fr) 4.5em auto; } .items li span.ver { text-align:left; font-variant-numeric:tabular-nums; }
 .items li label { display:flex; gap:8px; align-items:center; } .items li input { width:18px; height:18px; margin:0; accent-color:#2b5fb4; }
 .items li span { color:var(--muted); text-align:right; } .items li span.ok { color:var(--ok); } .items li span.warn { color:var(--warn); } .items li span.bad { color:var(--bad); } .items li span.busy { color:var(--accent); }
 .pack-grid { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:6px; margin:10px 0; }
@@ -322,9 +323,9 @@ async function catalogue(build) {
 // A file that differs from the published one is ticked: it is most likely from an earlier release.
 const itemState = new Map();
 const moduleLabel = f => { const n = ML.nameOf(f).slice(2); return n.charAt(0).toUpperCase() + n.slice(1); };
-function item(kind, file, label, state, cls, pick) {
+function item(kind, file, label, state, cls, pick, ver) {
   const old = itemState.get(`${kind}:${file}`);
-  itemState.set(`${kind}:${file}`, { kind, file, label, state, cls: cls || '', pick: !!pick, on: pick ? (old && old.pick ? old.on : true) : false });
+  itemState.set(`${kind}:${file}`, { kind, file, label, state, cls: cls || '', pick: !!pick, on: pick ? (old && old.pick ? old.on : true) : false, ver: ver ?? old?.ver ?? '' });
   draw();
 }
 const toLoad = kind => [...itemState.values()].filter(i => i.kind === kind && i.pick && i.on);
@@ -334,7 +335,7 @@ function drawItems() {
     for (const it of itemState.values()) if (it.kind === kind) {
       const li = el('li'), lab = el('label');
       if (it.pick) { const cb = el('input'); cb.type = 'checkbox'; cb.checked = it.on; cb.disabled = S.busy; cb.onchange = () => { it.on = cb.checked; draw(); }; lab.appendChild(cb); }
-      lab.appendChild(el('b', it.label)); li.append(lab, el('span', it.state, it.cls)); ul.appendChild(li);
+      lab.appendChild(el('b', it.label)); li.append(lab); if (kind === 'engines') li.appendChild(el('span', it.ver, 'ver')); li.appendChild(el('span', it.state, it.cls)); ul.appendChild(li);
     }
   }
 }
@@ -343,7 +344,7 @@ async function listItems() {
   if (listed) return; listed = true;
   try {
     const res = await fetch('engines/index.json', { cache: 'no-cache' });
-    for (const e of LL.catalogue(await res.json()).filter(e => e.status === 'official')) item('engines', e.file, e.name, '');
+    for (const e of LL.catalogue(await res.json()).filter(e => e.status === 'official')) item('engines', e.file, e.name, '', '', false, e.version);
   } catch (e) { log(`engine list: ${e.message}`); }
   for (const a of ML.MODULE_ASSETS) item('modules', a.file, moduleLabel(a.file), '');
 }
@@ -365,10 +366,10 @@ async function cardReady(again) {
 function engineStates() {
   for (const [file, it] of S.catalogue) {
     const row = S.snapshot.rows.find(r => r.type === 2 && r.file.toLowerCase() === file), st = LL.engineState(row, it.asset);
-    const name = `${it.entry.name} ${it.asset.version}`;   // the version this setup loads
-    if (st.action === 'Remove from card') item('engines', file, name, 'up to date', 'ok');
-    else if (st.action === 'Put on card') item('engines', file, name, 'not on the card', '', true);
-    else item('engines', file, name, `on the card: ${LL.versionText(row.build)}`, 'warn', true);
+    const name = it.entry.name, ver = it.asset.version;   // the version this setup loads
+    if (st.action === 'Remove from card') item('engines', file, name, 'up to date', 'ok', false, ver);
+    else if (st.action === 'Put on card') item('engines', file, name, 'not on the card', '', true, ver);
+    else item('engines', file, name, `on the card: ${LL.versionText(row.build)}`, 'warn', true, ver);
   }
 }
 async function engines() {
@@ -381,7 +382,7 @@ async function engines() {
   const actions = S.actions, jobs = toLoad('engines'); let n = 0;
   for (const j of jobs) {
     const it = S.catalogue.get(j.file); n++;
-    item('engines', j.file, j.label, 'loading...', 'busy', true);
+    item('engines', j.file, j.label, 'loading...', 'busy', true);   // the version stays
     S.sending = `${j.label} (${n} of ${jobs.length})`;
     const r = await actions.act(`Load ${j.label}`, c => LL.put(c, it.blob, S.build, { file: j.file, entry: it.entry }));
     S.sending = '';
@@ -437,7 +438,9 @@ async function modules() {
   }
   let blobs; try { blobs = await publishedModules(); } catch (e) { note(`Cannot download ${e.message}. ${again}`, 'bad'); draw(); return; }
   const picked = toLoad('modules'), replace = picked.filter(i => i.cls === 'warn');
-  let want = picked.map(i => blobs.get(i.file));
+  // the module planner deletes a published module that is not in its list (a moved module): list the up-to-date ones too
+  const keep = [...itemState.values()].filter(i => i.kind === 'modules' && i.state === 'up to date');
+  let want = [...keep, ...picked].map(i => blobs.get(i.file));
   const m = await S.actions.act('Load the modules', async c => {
     for (const i of replace) { item('modules', i.file, i.label, 'replacing...', 'busy', true); await c.del(ML.nameOf(i.file)); }   // the other version goes first
     let jobs = null;
