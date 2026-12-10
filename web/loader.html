@@ -35,6 +35,8 @@ select, input[type=text] { padding:6px; max-width:100%; background:var(--bg); co
          border:1px solid var(--line); border-radius:6px; }
 input[type=text] { width:9em; text-transform:lowercase; }
 .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+input.include { width:18px; height:18px; margin:0; accent-color:#2b5fb4; }
+.state { color:var(--muted); }
 .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
 .mono { font-family:ui-monospace, monospace; font-size:.88em; overflow-wrap:anywhere; }
 table { border-collapse:collapse; width:100%; }
@@ -70,12 +72,14 @@ progress { width:100%; height:18px; }
 
 <section>
 <h2>Engines</h2>
-<div class="row"><button id="scan" disabled>Scan card</button></div>
+<div class="row"><button id="scan" disabled>Scan card</button> <button id="put-all" class="primary" disabled>Put engines on the card</button></div>
 <div id="engines">Connect the unit to examine its engines.</div>
-<p>Choose an engine for each pack, or use Samples. Reload the pack on the unit to apply a saved choice.</p>
+<details><summary>An engine from another author</summary>
 <div id="engine-drop">Drop a .dse file here, or <input type="file" id="engine-file" accept=".dse"></div>
-<p class="warn">Local engine files are not reviewed. Engines contain DSP code that runs on the unit. Only install files from authors you trust.</p>
+<p class="warn">Not reviewed. Engines contain DSP code that runs on the unit. Only install files from authors you trust.</p>
 <div id="engine-local-status"></div>
+</details>
+<p>Choose an engine for each pack. Reload the pack on the unit to apply it.</p>
 <div id="packs" class="pack-grid" aria-label="Packs"></div>
 <div id="default-engine"></div>
 <div id="pack-details"></div>
@@ -1127,8 +1131,40 @@ function refreshLoader() {
  for(const input of document.querySelectorAll('input[name="instrument"]')) input.disabled=!can || (input.value!=='samples' && !availableEngine(input.value));
  const selected=document.querySelector('input[name="instrument"]:checked');
  $('set-engine').disabled=!can || !selected || (selected.value!=='samples' && !availableEngine(selected.value));
+ const pending=officialPending();
+ $('put-all').disabled=!ready || ctx.needsScan || !snapshot || !!snapshot.flags || !pending.length;
  for(const b of document.querySelectorAll('button[data-loader-write]')) b.disabled=!ready || ctx.needsScan || !snapshot || !!snapshot.flags || b.dataset.valid!=='1';
  $('engine-file').disabled=running;
+}
+// Official catalogue engines are selected by default; skipEngines holds the ones the user cleared.
+const skipEngines=new Set();
+function officialEngine(item) { return item.origin==='catalogue' && item.entry.status==='official'; }
+// Selected official engines that are not on the card, or differ from the catalogue file.
+function officialPending() {
+ if(!snapshot || snapshot.flags) return [];
+ const out=[];
+ for(const [file,item] of engineFiles) {
+  if(!officialEngine(item) || skipEngines.has(file) || item.error || !item.asset || !item.blob) continue;
+  if(item.cardOnly && !LL.chunkedBuild(appBuild)) continue;
+  const row=snapshot.rows.find(r=>r.type===2 && r.file.toLowerCase()===file);
+  if(LL.engineState(row,item.asset).action!=='Remove from card') out.push([file,item]);
+ }
+ return out;
+}
+async function putAll() {
+ const jobs=officialPending(); if(!jobs.length) return;
+ if(!window.confirm(`Put ${jobs.map(([f,i])=>`${f} ${i.entry.version}`).join(', ')} on the card?`)) return;
+ let done=0;
+ for(const [file,item] of jobs) {
+  status(`Engine ${done+1} of ${jobs.length}: ${file}`);
+  const result=await act(`Put ${file} on card`,c=>LL.put(c,item.blob,appBuild,{file,entry:item.entry}));
+  if(!result.ok) {
+   log(`Stopped at ${file}. ${done} of ${jobs.length} engines written and verified; they stay on the card.`,'warn');
+   snapshot=null;showEngines();refreshLoader();return;
+  }
+  done++;
+ }
+ await scan();status(`${done} engine${done===1?'':'s'} written and verified. Choose an engine for each pack.`,'ok');
 }
 function cardMatches(item,row) {
  return !!item && !!row && !item.error && row.compatible===1 && row.size===item.entry.size && row.kind===item.cardKind && row.crc===item.cardCrc;
@@ -1274,7 +1310,24 @@ function showEngines() {
  if(!engineFiles.size) line(box,'The engine catalogue is unavailable. You can choose a local .dse file.');
  for(const [file,item] of engineFiles) {
   const entry=item.entry,row=snapshot?.rows.find(r=>r.type===2 && r.file.toLowerCase()===file),t=el('div',null,'row');
-  t.appendChild(el('strong',entry.name));line(t,`${file} · ${entry.version} · ${entry.author} · ${entry.licence} · ${entry.status}`);
+  if(officialEngine(item) && !item.error && item.asset && !(item.cardOnly && !LL.chunkedBuild(appBuild))) {
+   const cb=el('input');cb.type='checkbox';cb.checked=!skipEngines.has(file);cb.dataset.engineInclude=file;cb.setAttribute('aria-label',`Put ${entry.name} on the card`);cb.className='include';
+   cb.onchange=()=>{if(cb.checked)skipEngines.delete(file);else skipEngines.add(file);refreshLoader();};t.appendChild(cb);
+  }
+  t.appendChild(el('strong',entry.name));
+  if(officialEngine(item) && !item.error && item.asset && !(item.cardOnly && !LL.chunkedBuild(appBuild))) {
+   t.title=`${file} · ${entry.author} · ${entry.licence}`;t.appendChild(el('span',entry.version));
+   if(snapshot && !snapshot.flags) {const st=LL.engineState(snapshot.rows.find(r=>r.type===2 && r.file.toLowerCase()===file),item.asset).action;t.appendChild(el('span',st==='Put on card'?'not on the card':st==='Update'?'on the card, other version':'on the card','state'));}
+   if(snapshot && !snapshot.flags && LL.engineState(snapshot.rows.find(r=>r.type===2 && r.file.toLowerCase()===file),item.asset).action==='Remove from card') {
+    const b=el('button','Remove','small');b.dataset.loaderWrite='1';b.dataset.valid='1';b.dataset.engineFile=file;
+    b.onclick=async()=>{if(!snapshot || snapshot.flags || !window.confirm(`Remove ${file} from the card?`)) return;
+     const result=await act('Remove from card',c=>LL.remove(c,file));
+     if(result.ok) {await scan();status(`${file} removed.`,'ok');} else {snapshot=null;showEngines();refreshLoader();}};
+    t.appendChild(b);
+   }
+   box.appendChild(t);continue;
+  }
+  line(t,`${file} · ${entry.version} · ${entry.author} · ${entry.licence} · ${entry.status}`);
   if(item.cardOnly && !LL.chunkedBuild(appBuild)) {line(t,`Card install only: ${entry.size} bytes, above the USB limit of ${CRE3USB.policy.usb_max_bytes}. Copy ${file} to the engines folder of the card with a card reader.`+(Number.isInteger(CRE3USB.policy.usb_chunked_min_app_build)?` Firmware build ${CRE3USB.policy.usb_chunked_min_app_build} or newer installs it over USB.`:''),'warn');
    if(item.error) line(t,item.error,'warn');
    else {const a=el('a','Download '+file);a.href='engines/'+file;a.download=file;t.appendChild(a);}
@@ -1313,6 +1366,7 @@ async function scan() {
  showPacks();showInstrumentChoices();showEngines();status('Card scanned. Choose an engine or pack.','ok');refreshLoader();
 }
 $('scan').onclick=scan;
+$('put-all').onclick=putAll;
 for(const input of document.querySelectorAll('input[name="instrument"]')) input.onchange=refreshLoader;
 $('set-engine').onclick=async()=>{
  const r=selectedPack, chosen=document.querySelector('input[name="instrument"]:checked');

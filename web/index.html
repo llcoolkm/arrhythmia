@@ -73,6 +73,7 @@ locally in this page; nothing is uploaded. Release: <span id="relname" class="mo
 <div id="prompt"></div>
 <progress id="bar" max="1" value="0"></progress>
 <div id="status"></div>
+<p id="next" hidden>Next: put the engines on the microSD card. Open the <a href="loader.html">loader</a>, connect the unit, press <b>Scan card</b>, then <b>Put engines on the card</b>. All engines are selected by default.</p>
 <div id="log" class="mono"></div>
 </section>
 
@@ -778,7 +779,7 @@ function prompt(on, ms) {
 async function run(payload, what) {
   if ((!session.link || session.link.err) && !(await openSelected())) return;
   running = { state: null };
-  $('bar').value = 0; $('log').innerHTML = '';
+  $('bar').value = 0; $('log').innerHTML = ''; $('next').hidden = true;
   status(`${what}: checking the unit...`);
   refresh();
   const onEvent = (k, d) => {
@@ -800,6 +801,7 @@ async function run(payload, what) {
     const r = await CR.install(session, payload, { onEvent, cancelRef: running });
     $('bar').value = 1;
     status(`Done: the unit runs ${appName(r.label)}.`, 'ok'); log(`installed, build ${r.label}`, 'ok');
+    $('next').hidden = !(release && CR.builds(release).some(b => b.name === 'firmware' && b.output.label === r.label));
   } catch (e) {
     prompt(false);
     const tail = e.untouched ? ' The installed firmware is untouched.' : '';

@@ -89,20 +89,26 @@ Requires Python 3.12 (standard library only). Run the commands from the top fold
    bytes give the build number: `00 3A 32` is 7474 (arrhythmia-firmware), `00 38 3C` is 7228 (arrhythmia-devkit),
    `00 2C 4A` is 5706 (stock).
 
-## Add the FM engine
+## Add the engines
 
 arrhythmia-firmware contains no engine. Pluggable engines load on track 8. Until a pack selects an engine, the
 track plays the samples of the pack.
-0.3.3 ships `fm.dse` 3.0.1. It needs firmware build 7466 or later. The loader and `tools/module.py` refuse to install
-it on an earlier build, and they refuse every engine file on firmware below build 7400, so install the firmware
-first. The formant, Rings and 303 engines install the same way ([engines.md](engines.md)).
+0.3.3 ships `fm.dse` 3.0.1, `formant.dse` 1.0.0, `rings.dse` 1.2.1 and `303.dse` 1.0.0. FM needs firmware build 7466
+or later. The loader and `tools/module.py` refuse to install it on an earlier build, and they refuse every engine file
+on firmware below build 7400, so install the firmware first.
 
-1. Download `fm.dse` from the release page: <https://github.com/llcoolkm/arrhythmia/releases>.
-2. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html).
-3. Add the published engine. It replaces an existing `engines/fm.dse`.
-4. Select it for a pack ([Engines](synth.md#engines-on-track-8)).
+1. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html). After an installation, the installer
+   shows a link to it.
+2. Click **Connect MIDI**, then **Scan card**.
+3. Click **Put engines on the card**. All official engines are selected by default; clear the box of an engine to
+   leave it out. The loader writes each selected engine that is not on the card or is different, and verifies it. If
+   one engine fails, the loader stops; the engines written before it stay on the card.
+4. Select an engine for a pack ([Engines](synth.md#engines-on-track-8)).
 5. Save project edits on the unit.
 6. Load the pack in the unit's Packs view.
+
+To remove an engine, use **Remove** next to it. With a card reader, copy the `.dse` files from
+the release page (<https://github.com/llcoolkm/arrhythmia/releases>) into the folder `engines` of the card.
 
 The file goes over USB. A file above 15,360 bytes, such as `fm.dse` 3.0.1, goes in parts; this needs firmware
 build 7442 or later. The engine files of 0.3.3:

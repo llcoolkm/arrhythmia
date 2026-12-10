@@ -86,7 +86,15 @@ const fixtures=fixtureDir?Object.fromEntries(catalogue.engines.map(entry=>{
  assert.ok([0,1].includes(new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint16(6,true)),entry.file+' supported format minor');
  return [entry.file,Array.from(bytes)];
 })):fixture?{'fm.dse':fixture}:{};
-const entries=fixtureDir?catalogue.engines:fixtureEntry?[fixtureEntry]:[];
+// ENGINE_FIXTURE_EXTRA: comma-separated engine files (format minor 0 or 1) served as further official catalogue engines.
+const extraEntries=fixtureDir || !fixture?[]:(process.env.ENGINE_FIXTURE_EXTRA || '').split(',').filter(Boolean).map(file=>{
+ const bytes=fs.readFileSync(file),name=path.basename(file).toLowerCase();
+ assert.match(name,/^[a-z0-9]{1,8}\.dse$/,file+' file name');assert.ok(bytes.length<=15360,file+' USB size');
+ assert.ok([0,1].includes(new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint16(6,true)),file+' supported format minor');
+ fixtures[name]=Array.from(bytes);
+ return {name:name.slice(0,-4).toUpperCase(),file:name,sha256:createHash('sha256').update(bytes).digest('hex'),size:bytes.length,kind:bytes[24],version:[bytes[30],bytes[29],bytes[28]].join('.'),author:'km',licence:'MIT',status:'official'};
+});
+const entries=fixtureDir?catalogue.engines:fixtureEntry?[fixtureEntry,...extraEntries]:[];
 const fmFixture=fixtures['fm.dse'];
 const server=createServer((request,response)=>{response.setHeader('Content-Type','text/html; charset=utf-8');response.end(fs.readFileSync(new URL('../web/loader.html',import.meta.url),'utf8').replace('showPacks();\nloadCatalogue()', 'window.__catalogueTest={load:loadCatalogue,files:engineFiles,get promise(){return cataloguePromise;},set promise(v){cataloguePromise=v;},get build(){return appBuild;},set build(v){appBuild=v;}};\nshowPacks();\nloadCatalogue()'));});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -229,22 +237,42 @@ try {
  assert.equal(await evaluate('document.getElementById("write").disabled'),true,'resolved UNKNOWN still requires a fresh card scan');
  if(fmFixture) {
   await evaluate(`window.confirm=()=>true;window.__row[3]=1;window.__row[4]=1;window.__row[6]=1;document.getElementById('scan').click()`);
-  for(let i=0;i<100;i++){if(await evaluate(String.raw`!!document.querySelector("button[data-engine-file=\"fm.dse\"]:not(:disabled)")`))break;await pause(20);}
-  assert.match(await evaluate('document.getElementById("engines").textContent'),/FM.*official/);
-  assert.equal(await evaluate(String.raw`document.querySelector("button[data-engine-file=\"fm.dse\"]").disabled`),false,JSON.stringify({ui:await evaluate('JSON.stringify({scan:document.getElementById("scan").disabled,check:document.getElementById("check").disabled,engines:document.getElementById("engines").textContent,local:document.getElementById("engine-local-status").textContent,status:document.getElementById("status").textContent})'),errors}));
-  await evaluate(String.raw`document.querySelector("button[data-engine-file=\"fm.dse\"]").click()`);
-  for(let i=0;i<300;i++){if(await evaluate('document.getElementById("status").textContent.includes("fm.dse written and verified")'))break;await pause(20);}
+  for(let i=0;i<100;i++){if(await evaluate(String.raw`!!document.querySelector("input[data-engine-include=\"fm.dse\"]") && !document.getElementById("put-all").disabled`))break;await pause(20);}
+  assert.match(await evaluate('document.getElementById("engines").textContent'),new RegExp(`FM${entries[0].version.replace(/\./g,'\\.')}not on the card`));
+  assert.equal(await evaluate('[...document.querySelectorAll("input[data-engine-include]")].every(b=>b.checked)'),true,'every official engine is selected by default');
+  assert.equal(await evaluate(String.raw`!!document.querySelector("button[data-engine-file=\"fm.dse\"]")`),false,'an official engine has no single put button');
+  const rest=entries.filter(entry=>entry.file!=='fm.dse'), counted=()=>evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length');
+  // Opt-out: clear every engine except FM; one press writes only FM.
+  await evaluate(String.raw`for(const b of document.querySelectorAll("input[data-engine-include]:not([data-engine-include=\"fm.dse\"])")){b.checked=false;b.dispatchEvent(new Event('change'));}`);
+  assert.equal(await evaluate('document.getElementById("put-all").disabled'),false,'one selected engine is enough');
+  await evaluate(`window.__asked=[];window.confirm=t=>{window.__asked.push(t);return true;};document.getElementById('put-all').click()`);
+  for(let i=0;i<300;i++){if(await evaluate('document.getElementById("status").textContent.includes("written and verified")'))break;await pause(20);}
   assert.equal(await evaluate('window.__engineFiles.fm?.length'),fmFixture.length,await evaluate('JSON.stringify({status:document.getElementById("status").textContent,log:document.getElementById("log").textContent,sent:window.__sent.slice(-4)})'));
-  assert.match(await evaluate('document.getElementById("status").textContent'),/fm.dse written and verified/);
-  assert.equal(await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length'),1);
+  assert.match(await evaluate('document.getElementById("status").textContent'),/^1 engine written and verified/);
+  assert.deepEqual(await evaluate('window.__asked'),[`Put fm.dse ${entries[0].version} on the card?`],'one confirmation that names only the selected engine');
+  assert.equal(await counted(),1);
+  for(const entry of rest) assert.equal(await evaluate(`window.__engineFiles['${entry.file.slice(0,-4)}']?.length`),undefined,entry.file+' left out');
   assert.equal(await evaluate('window.__downloadRequests["fm.dse"]'),2,'next scan retries failed download');
-  for(const entry of entries.filter(entry=>entry.file!=='fm.dse'))assert.equal(await evaluate(`window.__downloadRequests['${entry.file}']`),1,'successful download stays cached');
-  for(const entry of entries.filter(entry=>entry.file!=='fm.dse')) {
-   await evaluate(`document.querySelector('button[data-engine-file="${entry.file}"]').click()`);
-   for(let i=0;i<300;i++){if(await evaluate(`document.getElementById('status').textContent.includes('${entry.file} written and verified')`))break;await pause(20);}
-   assert.equal(await evaluate(`window.__engineFiles['${entry.file.slice(0,-4)}']?.length`),entry.size);
-   assert.match(await evaluate('document.getElementById("status").textContent'),new RegExp(entry.file+' written and verified'));
+  for(const entry of rest)assert.equal(await evaluate(`window.__downloadRequests['${entry.file}']`),1,'successful download stays cached');
+  assert.equal(await evaluate('[...document.querySelectorAll("input[data-engine-include]")].filter(b=>b.checked).map(b=>b.dataset.engineInclude).join()'),'fm.dse','a cleared box stays cleared after the scan');
+  assert.equal(await evaluate(String.raw`!!document.querySelector("button[data-engine-file=\"fm.dse\"]")`),true,'an engine on the card can be removed');
+  if(rest.length) {
+   // Select the rest again; one press writes all of them, and not FM again.
+   assert.equal(await evaluate('document.getElementById("put-all").disabled'),true,'nothing selected is missing');
+   await evaluate(`for(const b of document.querySelectorAll('input[data-engine-include]')){if(!b.checked){b.checked=true;b.dispatchEvent(new Event('change'));}}window.__asked=[];document.getElementById('put-all').click()`);
+   for(let i=0;i<900;i++){if(await evaluate(`document.getElementById("status").textContent.includes("${rest.length} engine")`))break;await pause(20);}
+   assert.match(await evaluate('document.getElementById("status").textContent'),new RegExp(`^${rest.length} engines? written and verified`));
+   const asked=await evaluate('window.__asked');
+   assert.equal(asked.length,1,'one confirmation for all engines');
+   for(const entry of rest) assert.ok(asked[0].includes(entry.file+' '+entry.version),entry.file);
+   assert.ok(!asked[0].includes('fm.dse'),'an engine already on the card is not written again');
+   for(const entry of rest) assert.equal(await evaluate(`window.__engineFiles['${entry.file.slice(0,-4)}']?.length`),entry.size);
+   assert.equal(await counted(),1+rest.length,'one write per missing engine');
   }
+  assert.equal(await evaluate('document.getElementById("put-all").disabled'),true,'nothing left to put after a full install');
+  assert.equal(await evaluate('document.getElementById("put-all").textContent'),'Put engines on the card');
+  assert.match(await evaluate('document.getElementById("engines").textContent'),/on the cardRemove/);
+  await evaluate('window.confirm=()=>true');
   // Repaired header CRCs ensure budget/class failures exercise the shared checker.
   await evaluate(`window.__choose=async(bytes,name)=>{const input=document.getElementById('engine-file'),dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(bytes)],name));input.files=dt.files;input.dispatchEvent(new Event('change'));};window.__fixHeader=b=>{const d=new DataView(b.buffer),H=d.getUint16(4,true);d.setUint32(60,0,true);d.setUint32(60,ML.crc32(b.subarray(0,H)),true);return b;};`);
   for(const [field,value,reason] of [[52,0,'check 13'],[24,128,'check 16'],[6,2,'check 1']]) {

@@ -57,7 +57,7 @@ Before you start, make a backup of the microSD card ([procedure](docs/user/insta
 6. Select the downloaded file.
 7. Click **Install**.
 8. When **Play** flashes on the unit, push **Play**.
-9. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html) and put the engines on the microSD card.
+9. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html), click **Scan card**, then **Put engines on the card**. All engines are selected by default.
 
 Troubleshooting, other download procedures and the return to stock: [install guide](docs/user/install.md).
 
