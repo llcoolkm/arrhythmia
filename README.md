@@ -74,8 +74,8 @@ Before you start, make a backup of the microSD card ([procedure](docs/user/insta
 2. Close Novation Components and all other music applications.
 3. Connect the unit to the computer with a USB cable.
 4. Open the setup in Chrome: <https://llcoolkm.github.io/arrhythmia/web/setup.html>.
-5. Follow the steps. The setup installs the firmware, puts all engines and modules on the microSD card, and sets
-   the sound of each pack.
+5. Follow the steps. The setup installs the firmware, loads all engines and modules onto the microSD card, and
+   selects an engine for each pack.
 
 To do the steps one at a time: the [installer](https://llcoolkm.github.io/arrhythmia/web/) and the
 [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html).

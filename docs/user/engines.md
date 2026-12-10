@@ -16,7 +16,8 @@ Pluggable engines load on track 8. The 0.3.3 release has four engine files. The 
 
 ## Change the engine of a pack
 
-The engines must be on the card first: in the loader, **Put engines on the card** ([install.md](install.md#add-the-engines)).
+The engines must be on the card first: the [setup](https://llcoolkm.github.io/arrhythmia/web/setup.html) loads them ([install.md](install.md#add-the-engines)).
+The setup also selects an engine for each pack (step 6). To change it later, use the loader:
 
 1. Connect the unit by USB. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html) in Chrome.
 2. Click **Connect MIDI**, then **Scan card**.

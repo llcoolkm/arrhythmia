@@ -41,6 +41,9 @@ the [changelog](../../changelog.md).
 
 Requires Chrome on Windows or Linux. Edge is not tested.
 
+The [setup](https://llcoolkm.github.io/arrhythmia/web/setup.html) does the installation, the engines and the modules in one sequence of steps. The
+procedure below uses the installer page only.
+
 1. Close Novation Components and all other music applications. Connect the unit by USB and turn it on.
 2. Open https://llcoolkm.github.io/arrhythmia/web/ in Chrome. Allow MIDI access when Chrome asks. Press
    **Connect MIDI**.
@@ -96,6 +99,8 @@ track plays the samples of the pack.
 0.3.3 ships `fm.dse` 3.0.1, `formant.dse` 1.0.0, `rings.dse` 1.2.1 and `303.dse` 1.0.0. FM needs firmware build 7466
 or later. The loader and `tools/module.py` refuse to install it on an earlier build, and they refuse every engine file
 on firmware below build 7400, so install the firmware first.
+
+The [setup](https://llcoolkm.github.io/arrhythmia/web/setup.html) loads all engines in its step 4. To load them with the loader:
 
 1. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html). After an installation, the installer
    shows a link to it.

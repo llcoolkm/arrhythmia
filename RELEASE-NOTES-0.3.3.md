@@ -16,6 +16,9 @@ The release adds the Pong module.
 
 ### New
 
+* **Setup page.** A web page, [setup](https://llcoolkm.github.io/arrhythmia/web/setup.html), installs the firmware, loads
+  the engines and modules onto the microSD card and selects an engine for each pack, one step after another. The
+  installer and the loader stay for single tasks.
 * **FM sound page and 64 sounds.** `fm.dse` 3.0.1 has 64 factory sounds. Shift + Track 8 opens a sound page for the
   FM engine. Its sets are OP1 to OP4 and VOICE. The knobs of an operator set are level, attack, decay, sustain,
   release, ratio whole part, ratio fine part and detune. The knobs of the voice set are feedback, velocity to
@@ -210,7 +213,8 @@ The production build 7474 was installed on a unit with the installer: the instal
 
 ## Install
 
-Use the installer page: [install guide](docs/user/install.md).
+Use the [setup](https://llcoolkm.github.io/arrhythmia/web/setup.html): it does all the steps below. To do them one at a
+time: [install guide](docs/user/install.md).
 
 1. Install arrhythmia-firmware with the installer page. The page shows build 7474.
 2. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html).
