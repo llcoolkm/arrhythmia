@@ -1486,6 +1486,7 @@ async function check() {
     if (r.ok && ctx.pending) line($('unit'), `The outcome of "${ctx.pending.what}" is unknown. Select Check status.`, 'warn');
     status(r.ok ? 'Ready.' : 'Nothing was sent to the card.', r.ok ? 'ok' : 'bad');
   });
+  if (supported) { await loadCatalogue(); showEngines(); }   // the engine checks follow the build of the connected unit
   if (supported && !ctx.pending) await scan();
 }
 $('check').onclick = check;
