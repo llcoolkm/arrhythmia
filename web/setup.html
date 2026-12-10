@@ -207,7 +207,9 @@ async function connect() {
     const pair = unitPair(S.crs);
     if (!pair) { note('No unit found. Examine the USB cable and turn the unit on. Then select Connect again.', 'bad'); return; }
     await S.crs.open(pair);
-    const v = await CR.probeVersion(S.crs.link);
+    // The first version question after the port opens can go unanswered; it only reads, so ask up to three times.
+    let v = null;
+    for (let i = 0; i < 3 && !v; i++) { if (i) await new Promise(r => setTimeout(r, 700)); v = await CR.probeVersion(S.crs.link); if (!v) log(`no version reply (try ${i + 1})`); }
     if (!v) { note('The unit does not answer. Turn it off and on, then select Connect again.', 'bad'); return; }
     S.app = v.app.build; S.bootOk = v.boot.build === 4799;
     log(`unit: bootloader ${v.boot.build}, application ${v.app.build}`);
