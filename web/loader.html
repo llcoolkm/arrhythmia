@@ -1310,6 +1310,12 @@ function showEngines() {
  if(!engineFiles.size) line(box,'The engine catalogue is unavailable. You can choose a local .dse file.');
  for(const [file,item] of engineFiles) {
   const entry=item.entry,row=snapshot?.rows.find(r=>r.type===2 && r.file.toLowerCase()===file),t=el('div',null,'row');
+  // no unit yet: the firmware build is unknown, so no build check applies; name and version only
+  if(officialEngine(item) && (appBuild===undefined || appBuild===null)) {
+   const cb=el('input');cb.type='checkbox';cb.checked=!skipEngines.has(file);cb.dataset.engineInclude=file;cb.setAttribute('aria-label',`Put ${entry.name} on the card`);cb.className='include';
+   cb.onchange=()=>{if(cb.checked)skipEngines.delete(file);else skipEngines.add(file);refreshLoader();};
+   t.title=`${file} · ${entry.author} · ${entry.licence}`;t.append(cb,el('strong',entry.name),el('span',entry.version));box.appendChild(t);continue;
+  }
   if(officialEngine(item) && !item.error && item.asset && !(item.cardOnly && !LL.chunkedBuild(appBuild))) {
    const cb=el('input');cb.type='checkbox';cb.checked=!skipEngines.has(file);cb.dataset.engineInclude=file;cb.setAttribute('aria-label',`Put ${entry.name} on the card`);cb.className='include';
    cb.onchange=()=>{if(cb.checked)skipEngines.delete(file);else skipEngines.add(file);refreshLoader();};t.appendChild(cb);
