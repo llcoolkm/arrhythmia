@@ -42,7 +42,7 @@ the [changelog](../../changelog.md).
 Requires Chrome on Windows or Linux. Edge is not tested.
 
 1. Close Novation Components and all other music applications. Connect the unit by USB and turn it on.
-2. Open https://llcoolkm.github.io/arrhythmia/web/?manual in Chrome. Allow MIDI access when Chrome asks. Press
+2. Open https://llcoolkm.github.io/arrhythmia/web/ in Chrome. Allow MIDI access when Chrome asks. Press
    **Connect MIDI**.
 3. Keep the image setting **arrhythmia-firmware** unless you develop modules
    ([the two images](../../README.md#two-images)).

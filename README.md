@@ -7,7 +7,7 @@ scales and modules, and it corrects bugs of the stock firmware.
 
 Current release: **0.3.3** ([release notes](RELEASE-NOTES-0.3.3.md)).
 
-**Install:** open the [setup](https://llcoolkm.github.io/arrhythmia/web/) in Chrome and follow the steps. It installs the firmware, the engines and
+**Install:** open the [setup](https://llcoolkm.github.io/arrhythmia/web/setup.html) in Chrome and follow the steps. It installs the firmware, the engines and
 the modules.
 
 Film: [an overview of Arrhythmia 0.3.3](https://youtu.be/gEqJvWh5aug).
@@ -44,7 +44,7 @@ Arrhythmia is not affiliated with Novation or Focusrite. Novation and Focusrite 
 
 | To | Do this |
 |---|---|
-| Install firmware, engines and modules | [Setup](https://llcoolkm.github.io/arrhythmia/web/), step by step ([Install](#install), below) |
+| Install firmware, engines and modules | [Setup](https://llcoolkm.github.io/arrhythmia/web/setup.html), step by step ([Install](#install), below) |
 | Put the engines on the card | [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html): **Connect MIDI**, **Scan card**, **Put engines on the card** |
 | Change the engine of a pack | [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html): **Scan card**, click the pack, choose the engine, **Save choice**. On the unit: load the pack |
 | Play the engine | Select **Track 8** and play the pads |
@@ -54,7 +54,7 @@ Arrhythmia is not affiliated with Novation or Focusrite. Novation and Focusrite 
 | Use the arpeggiator | **Shift + Track 8**, **Down** to the arp page |
 | Start a module | **Shift + Sample Rec**, a lit pad |
 | Stop a module | **Shift + Sample Rec** |
-| Go back to stock | [Manual installer](https://llcoolkm.github.io/arrhythmia/web/?manual): **Back to stock** |
+| Go back to stock | [Installer](https://llcoolkm.github.io/arrhythmia/web/): **Back to stock** |
 
 One pack plays one engine. The unit has no engine menu.
 
@@ -73,11 +73,11 @@ Before you start, make a backup of the microSD card ([procedure](docs/user/insta
 1. Download the Novation firmware 2.0.1: <https://components.novationmusic.com/api/v2/firmwares/169/file>.
 2. Close Novation Components and all other music applications.
 3. Connect the unit to the computer with a USB cable.
-4. Open the setup in Chrome: <https://llcoolkm.github.io/arrhythmia/web/>.
+4. Open the setup in Chrome: <https://llcoolkm.github.io/arrhythmia/web/setup.html>.
 5. Follow the steps. The setup installs the firmware, puts all engines and modules on the microSD card, and sets
    the sound of each pack.
 
-To do the steps one at a time: the [manual installer](https://llcoolkm.github.io/arrhythmia/web/?manual) and the
+To do the steps one at a time: the [installer](https://llcoolkm.github.io/arrhythmia/web/) and the
 [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html).
 
 Troubleshooting, other download procedures and the return to stock: [install guide](docs/user/install.md).
@@ -109,7 +109,7 @@ If you are not sure, install **arrhythmia-firmware**. To rebuild the images from
 
 ## Return to stock
 
-Use **Back to stock** on the [manual installer](https://llcoolkm.github.io/arrhythmia/web/?manual), or `tools/flash.py` on Linux
+Use **Back to stock** on the [installer](https://llcoolkm.github.io/arrhythmia/web/), or `tools/flash.py` on Linux
 ([procedure](docs/user/install.md#going-back-to-stock)). Novation Components cannot do this.
 
 ## Risks

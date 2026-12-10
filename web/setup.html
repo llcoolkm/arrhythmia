@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arrhythmia: setup</title>
+<style>
+:root { --bg:#f6f5f2; --fg:#1d1d1b; --muted:#666; --card:#fff; --line:#d8d6d0; --ok:#1d7a3a; --bad:#b3261e;
+        --warn:#8a5a00; --accent:#2b5fb4; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#161615; --fg:#e8e6e1; --muted:#9a978f; --card:#20201e; --line:#3a3936;
+        --ok:#5cc27a; --bad:#ff7b72; --warn:#e0b050; --accent:#7aa7ff; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#161615; --fg:#e8e6e1; --muted:#9a978f; --card:#20201e; --line:#3a3936;
+        --ok:#5cc27a; --bad:#ff7b72; --warn:#e0b050; --accent:#7aa7ff; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; }
+main { max-width:680px; margin:0 auto; padding:24px max(16px, env(safe-area-inset-left, 0px)) 150px; }
+h1 { font-size:1.4em; margin:0 0 14px; }
+h2 { font-size:1.3em; margin:0 0 10px; }
+section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:18px; }
+.steps { color:var(--muted); font-size:.9em; margin:0 0 6px; }
+.sub { color:var(--muted); }
+ol { padding-left:1.3em; }
+li { margin:4px 0; }
+button, select, input { font:inherit; }
+button { padding:8px 16px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--fg); cursor:pointer; }
+button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+button:disabled { opacity:.45; cursor:default; }
+select { padding:6px; max-width:100%; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0; }
+.nav { display:flex; justify-content:space-between; gap:8px; margin-top:22px; }
+.ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+#prompt { display:none; border:2px solid var(--warn); border-radius:8px; padding:14px; margin:10px 0; font-size:1.15em; font-weight:600; }
+.sound-row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
+.sound-row .note { color:var(--muted); font-size:.9em; }
+#dock { position:fixed; left:0; right:0; bottom:0; z-index:10; display:flex; flex-direction:column; align-items:center; gap:6px;
+        padding:8px max(16px, env(safe-area-inset-left, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)); background:var(--card); border-top:1px solid var(--line); }
+#dock progress { width:min(640px, 100%); height:8px; }
+#status { text-align:center; }
+#chips { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; }
+.chip { display:flex; flex-direction:column; min-width:96px; padding:4px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); line-height:1.25; }
+.chip small { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
+.chip b { font-weight:600; }
+.chip.ok b { color:var(--ok); } .chip.warn b { color:var(--warn); } .chip.bad b { color:var(--bad); } .chip.busy b { color:var(--accent); }
+details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted); }
+#log { max-height:200px; overflow:auto; font:12px/1.4 ui-monospace, monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<main>
+<h1>Arrhythmia setup</h1>
+<section>
+<p class="steps" id="stepno"></p>
+
+<div data-step="1">
+<h2>Connect the unit</h2>
+<ol><li>Close Novation Components and other music apps.</li>
+<li>Connect the unit to the computer with a USB cable, and turn it on.</li>
+<li>Select <b>Connect</b>. If Chrome asks, allow MIDI.</li></ol>
+<div class="row"><button id="connect" class="primary">Connect</button></div>
+</div>
+
+<div data-step="2" hidden>
+<h2>Install the firmware</h2>
+<ol><li>Download the Novation firmware 2.0.1: <a href="https://components.novationmusic.com/api/v2/firmwares/169/file">circuitrhythm-firmware-5706.syx</a>.</li>
+<li>Select the downloaded file: <input type="file" id="stock" accept=".syx"></li>
+<li>Select <b>Install</b>. When <b>Play</b> flashes on the unit, press <b>Play</b>. Keep this tab open.</li></ol>
+<div class="row"><button id="install" class="primary" disabled>Install</button></div>
+<div id="prompt"></div>
+</div>
+
+<div data-step="3" hidden>
+<h2>Put the sounds on the card</h2>
+<p>This puts all sounds and modules on the microSD card of the unit. Your own files stay on the card. Stop playback on the unit, then select <b>Start</b>.</p>
+<div class="row"><button id="card" class="primary">Start</button></div>
+</div>
+
+<div data-step="4" hidden>
+<h2>Choose a sound for each pack</h2>
+<p>The sound you choose is the sound of Track 8. A pack is a set of projects and samples; <b>Shift + Projects</b> on the unit shows them.</p>
+<div id="sounds"></div>
+</div>
+
+<div data-step="5" hidden>
+<h2>Done</h2>
+<ol><li>Turn the unit off and on.</li><li>Select <b>Track 8</b> and play the pads.</li></ol>
+<p class="sub">To change a sound later, open this setup again.</p>
+</div>
+
+<div id="note"></div>
+<div class="nav"><button id="back">Back</button><button id="next" class="primary" disabled>Next</button></div>
+</section>
+<details><summary>Details</summary><div id="log"></div></details>
+<p class="sub">All options: the <a href="index.html">installer</a> and the <a href="loader.html">loader</a>.</p>
+</main>
+<div id="dock"><div id="chips"></div><progress id="bar" max="1" value="0"></progress><div id="status"></div></div>
+
+<script>
+// The setup runs the code cores of the installer (CRCORE in index.html) and of the loader (MLCORE, LLCORE in
+// loader.html) unchanged, the way the tests run them; this page holds only the steps.
+(async () => {
+'use strict';
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const log = s => { $('log').textContent += s + '\n'; };
+let CR, ML, LL, CRE3USB, release, fwLabel, version = '';
+const S = { step: 1, busy: false, access: null, crs: null, mls: null, actions: null, ctx: { pending: null },
+            app: null, bootOk: false, fwDone: false, payload: null, catalogue: new Map(), snapshot: null, cardDone: false };
+let nonce = crypto.getRandomValues(new Uint16Array(1))[0] & 0x3FFF;
+
+function status(s, cls) { $('status').textContent = s; $('status').className = cls || ''; }
+function note(s, cls) { $('note').replaceChildren(); if (s) $('note').appendChild(el('p', s, cls || '')); }
+function draw() {
+  for (const d of document.querySelectorAll('[data-step]')) d.hidden = +d.dataset.step !== S.step;
+  $('stepno').textContent = `Step ${S.step} of 5`;
+  const current = S.bootOk && S.app === fwLabel;
+  $('connect').disabled = S.busy;
+  $('install').disabled = S.busy || !S.payload;
+  $('stock').disabled = S.busy;
+  $('card').disabled = S.busy;
+  $('back').disabled = S.busy || S.step === 1;
+  $('next').hidden = S.step === 5;
+  $('next').textContent = S.step === 4 ? 'Save and continue' : 'Next';
+  $('next').disabled = S.busy || (S.step === 1 && !S.bootOk) || (S.step === 2 && !S.fwDone) || (S.step === 3 && !S.cardDone);
+  const open = !!((S.crs && S.crs.link && !S.crs.link.err) || (S.mls && S.mls.link && !S.mls.link.err));
+  const chip = (k, v, c) => { const d = el('div', '', 'chip ' + c); d.append(el('small', k), el('b', v)); return d; };
+  $('chips').replaceChildren(
+    chip('Unit', open ? 'Connected' : 'Not connected', open ? 'ok' : 'bad'),
+    chip('Firmware', S.app == null ? '-' : current || S.fwDone ? `Arrhythmia ${version}` : S.app === CR?.STOCK_LABEL ? 'Novation' : `Build ${S.app}`,
+         S.app == null ? '' : current || S.fwDone ? 'ok' : 'warn'),
+    chip('Card', S.cardDone ? 'Ready' : '-', S.cardDone ? 'ok' : ''),
+    chip('Job', S.busy ? 'Busy: wait' : S.ctx.pending ? 'Unknown result' : 'Idle', S.busy ? 'busy' : S.ctx.pending ? 'warn' : ''));
+}
+function busy(on) { S.busy = on; if (on) $('bar').value = 0; draw(); }
+
+// ---- the cores
+try {
+  const [ih, lh] = await Promise.all(['index.html', 'loader.html'].map(async u => {
+    const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.text(); }));
+  const part = (h, n) => { const a = h.indexOf(`/* ${n} BEGIN */`), b = h.indexOf(`/* ${n} END */`);
+    if (a < 0 || b < 0) throw new Error(`${n} not found`); return h.slice(a, b); };
+  CR = new Function(part(ih, 'CRCORE') + '\nreturn CR;')();
+  ({ ML, LL, CRE3USB } = new Function(part(lh, 'MLCORE') + '\n' + part(lh, 'LLCORE') + '\nreturn {ML,LL,CRE3USB};')());
+  release = JSON.parse(new DOMParser().parseFromString(ih, 'text/html').getElementById('release').textContent);
+  const fw = CR.builds(release).find(b => b.name === 'firmware'); fwLabel = fw.output.label;
+  version = (/(\d+\.\d+\.\d+)\s*$/.exec(release.name) || [])[1] || '';
+} catch (e) { status(`The setup cannot start: ${e.message}. Reload the page.`, 'bad'); log(e.stack || e.message); return; }
+
+// ---- step 1: connect (installer session)
+async function midi() { if (!S.access) S.access = await navigator.requestMIDIAccess({ sysex: true }); return S.access; }
+function unitPair(session) { const p = session.pairs(); return p.find(x => /circuit rhythm/i.test(x.name)) || p[0] || null; }
+async function connect() {
+  if (S.busy) return;
+  busy(true); S.app = null; S.bootOk = false; note('');
+  try {
+    if (!navigator.requestMIDIAccess) { note('This browser has no Web MIDI. Use Chrome.', 'bad'); return; }
+    let access; try { access = await midi(); } catch (e) { note('MIDI is not allowed. Allow MIDI for this page in Chrome, then select Connect again.', 'bad'); return; }
+    if (S.mls) { await S.mls.dispose(); S.mls = null; S.actions = null; }
+    if (!S.crs) { S.crs = new CR.Session(access, log); S.crs.onchange = () => draw(); }
+    const pair = unitPair(S.crs);
+    if (!pair) { note('No unit found. Examine the USB cable and turn the unit on. Then select Connect again.', 'bad'); return; }
+    await S.crs.open(pair);
+    const v = await CR.probeVersion(S.crs.link);
+    if (!v) { note('The unit does not answer. Turn it off and on, then select Connect again.', 'bad'); return; }
+    S.app = v.app.build; S.bootOk = v.boot.build === 4799;
+    log(`unit: bootloader ${v.boot.build}, application ${v.app.build}`);
+    if (!S.bootOk) note(`Bootloader ${v.boot.build}: this setup supports the Circuit Rhythm with bootloader 4799 only.`, 'bad');
+    else if (S.app === fwLabel) note(`Arrhythmia ${version} is on the unit. Select Next.`, 'ok');
+    else note(`${S.app === CR.STOCK_LABEL ? 'The unit runs the Novation firmware.' : `The unit runs build ${S.app}.`} Select Next to install Arrhythmia ${version}.`, 'ok');
+  } catch (e) { note(e.message, 'bad'); log(e.message); }
+  finally { busy(false); }
+}
+$('connect').onclick = connect;
+
+// ---- step 2: firmware
+$('stock').onchange = async () => {
+  S.payload = null; note('');
+  const f = $('stock').files[0]; if (!f) { draw(); return; }
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    CR.checkStock(release, bytes);
+    S.payload = CR.applyRelease(release, bytes, 'firmware');
+    note('File OK. Select Install.', 'ok');
+  } catch (e) { note('This is not the Novation firmware 2.0.1 file. Download it with the link above.', 'bad'); log(e.message); }
+  draw();
+};
+let countdown = null;
+function prompt(on, ms) {
+  clearInterval(countdown); const p = $('prompt');
+  if (!on) { p.style.display = 'none'; return; }
+  const end = Date.now() + ms;
+  const tick = () => { p.textContent = `Press the flashing Play button on the unit now (${Math.max(0, Math.ceil((end - Date.now()) / 1000))} s).`; };
+  p.style.display = 'block'; tick(); countdown = setInterval(tick, 500);
+}
+$('install').onclick = async () => {
+  if (S.busy || !S.payload) return;
+  busy(true); note('');
+  const run = { state: null };
+  try {
+    if ((!S.crs.link || S.crs.link.err)) { const p = unitPair(S.crs); if (!p) throw new Error('No unit found. Examine the USB cable.'); await S.crs.open(p); }
+    status('Checking the unit...');
+    const r = await CR.install(S.crs, S.payload, { cancelRef: run, onEvent: (k, d) => {
+      if (k === 'prompt') { prompt(true, d.timeoutMs); status('Waiting for Play on the unit'); }
+      else if (k === 'ready') { prompt(false); status('Sending the firmware'); }
+      else if (k === 'progress') { if (d.n % 64 === 0 || d.n === d.writes) { $('bar').value = d.n / d.writes; status(`Firmware: ${d.n} / ${d.writes} blocks`); } }
+      else if (k === 'finish') status('The unit checks the firmware...');
+      else if (k === 'installing') status('The unit installs the firmware and restarts. Do not unplug.', 'ok');
+      if (k !== 'progress') log(`${k} ${d ? JSON.stringify(d).slice(0, 120) : ''}`);
+      draw();
+    } });
+    $('bar').value = 1; S.app = r.label; S.fwDone = r.label === fwLabel;
+    status(S.fwDone ? 'Firmware installed.' : `The unit reports build ${r.label}.`, S.fwDone ? 'ok' : 'bad');
+    if (S.fwDone) note('The firmware is installed. Select Next.', 'ok');
+  } catch (e) {
+    prompt(false);
+    note(`${e.message}${e.untouched ? ' The installed firmware is untouched.' : ''} Then select Install again.`, e.kind === 'unknown' ? 'warn' : 'bad');
+    log(`stopped: ${e.kind}: ${e.message}`);
+    if (e.kind === 'disconnected') S.crs.close();
+  } finally { busy(false); }
+};
+
+// ---- step 3: card (loader session)
+const onCard = (k, d) => {
+  if (k === 'progress') { $('bar').value = d.done / d.size; status(`${S.sending || 'Sending'}: ${d.done} / ${d.size} bytes`); }
+  else if (k === 'commit') status('Writing the file to the card...');
+  else if (k === 'slow') status(`${d.what}: still waiting. If the sequencer plays, stop playback.`, 'warn');
+};
+async function cardSession() {
+  if (S.crs) { S.crs.close(); S.crs.onchange = null; S.crs = null; }
+  if (!S.mls) {
+    S.mls = new ML.Session(await midi(), log);
+    S.mls.onchange = () => draw();
+    S.actions = new ML.Actions({
+      card: async () => {
+        if (!(S.mls.link && !S.mls.link.err)) { const p = unitPair(S.mls); if (!p) return null; await S.mls.open(p); }
+        return new ML.Card(S.mls.link, { onEvent: onCard, ctx: S.ctx });
+      },
+      status, log, confirm: () => true, busy, listed: () => {},
+      lost: () => { if (S.mls.link && S.mls.link.err) S.mls.close(); },
+    });
+  }
+  return S.actions;
+}
+async function scan(actions) {
+  const r = await actions.act('Read the card', c => LL.scan(c, nonce = nonce % 16383 + 1));
+  if (!r.ok) return null;
+  S.ctx.needsScan = false; S.snapshot = r.value; return r.value;
+}
+async function catalogue(build) {
+  const res = await fetch('engines/index.json', { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`the list of sounds (HTTP ${res.status})`);
+  const entries = LL.catalogue(await res.json()).filter(e => e.status === 'official');
+  S.catalogue = new Map();
+  for (const entry of entries) {
+    const cardOnly = entry.install === 'card';   // over the single-transfer limit: the chunked install (as the loader)
+    if (cardOnly && !LL.chunkedBuild(build)) continue;
+    const r = await fetch('engines/' + entry.file, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(`${entry.file} (HTTP ${r.status})`);
+    const blob = new Uint8Array(await r.arrayBuffer());
+    if (cardOnly && (blob.length !== entry.size || await LL.sha256(blob) !== entry.sha256)) throw new Error(`${entry.file} (wrong file)`);
+    S.catalogue.set(entry.file, { entry, blob, asset: await LL.checkAsset(blob, entry, build, cardOnly) });
+  }
+}
+async function setupCard() {
+  if (S.busy) return;
+  S.cardDone = false; note(''); draw();
+  const stop = t => { note(t, 'bad'); draw(); };
+  let actions;
+  try { actions = await cardSession(); } catch (e) { return stop('MIDI is not allowed. Allow MIDI for this page, then select Start again.'); }
+  if (S.ctx.pending) { const r = await actions.reconcile(); if (!r.ok || S.ctx.pending) return stop('The last card job has an unknown result. Turn the unit off and on, then select Start again.'); }
+  const u = await actions.act('Check unit', c => ML.checkUnit(c));
+  if (!u.ok) return stop('No unit found. Examine the USB cable, then select Start again.');
+  if (!u.value.ok) return stop(u.value.text);
+  const build = S.build = u.value.v.app.build;
+  try { await catalogue(build); } catch (e) { return stop(`Cannot download ${e.message}. Examine the internet connection, then select Start again.`); }
+  let snap = await scan(actions);
+  if (!snap || snap.flags) return stop('The card cannot be read. Turn the unit off and on, then select Start again.');
+  const files = [...S.catalogue.keys()]; let n = 0;
+  for (const file of files) {
+    const it = S.catalogue.get(file), row = snap.rows.find(r => r.type === 2 && r.file.toLowerCase() === file);
+    n++;
+    if (LL.engineState(row, it.asset).action === 'Remove from card') { log(`${file}: on the card`); continue; }
+    S.sending = `${it.entry.name} (${n} of ${files.length})`;
+    const r = await actions.act(`Put ${file} on the card`, c => LL.put(c, it.blob, build, { file, entry: it.entry }));
+    S.sending = '';
+    if (!r.ok) return stop(`${it.entry.name} is not on the card. Select Start again.`);
+  }
+  note('Sounds: on the card.', 'ok');
+  const desired = [];
+  try {
+    for (const a of ML.MODULE_ASSETS) {
+      const name = ML.nameOf(a.file), f = ML.PUBLISHED.find(p => ML.nameOf(p) === name);
+      const r = await fetch(`modules/${f}`, { cache: 'no-cache' });
+      if (!r.ok) throw new Error(`modules/${f} (HTTP ${r.status})`);
+      const blob = new Uint8Array(await r.arrayBuffer());
+      if (blob.length !== a.size || ML.crc32(blob) !== a.crc) throw new Error(`${a.file}: wrong file`);
+      desired.push({ name: String(+a.file.slice(0, 2)).padStart(2, '0') + name.slice(2), blob });
+    }
+  } catch (e) { return stop(`Cannot download ${e.message}. Select Start again.`); }
+  const m = await actions.act('Put the modules on the card', async c => {
+    const prepared = await ML.prepareModulePlan(c, desired, false);
+    const jobs = await ML.recheckModulePlan(c, prepared, desired, false);
+    await ML.executeModulePlan(c, jobs);
+    return jobs.length;
+  });
+  if (!m.ok) return stop(`The modules are not on the card${m.error ? `: ${m.error.message}` : ''}. Select Start again.`);
+  $('note').appendChild(el('p', 'Modules: on the card.', 'ok'));
+  snap = await scan(actions);
+  if (!snap) return stop('The card cannot be read. Select Start again.');
+  S.cardDone = true; status('The card is ready.', 'ok'); $('note').appendChild(el('p', 'Select Next.', 'ok')); draw();
+}
+$('card').onclick = setupCard;
+
+// ---- step 4: a sound for each pack
+function engineOk(file) {
+  // as the loader (availableEngine): a catalogue engine on the card, readable, in the format of the unit's build
+  const row = S.snapshot?.rows.find(r => r.type === 2 && r.file.toLowerCase() === file);
+  return S.catalogue.has(file) && !!row && row.compatible === 1 && row.kind >= 1 && row.kind <= 127 &&
+         (S.build < CRE3USB.policy.minimum_app_build || row.engineFormat === 'CRE3');
+}
+function sounds() {
+  const box = $('sounds'); box.replaceChildren(); note('');
+  const rows = S.snapshot ? S.snapshot.rows : [];
+  const files = [...S.catalogue.keys()].filter(engineOk);
+  const label = f => S.catalogue.get(f)?.entry.name || f.replace(/\.dse$/, '');
+  const list = [];
+  const d = rows.find(r => r.type === 3);
+  if (d) list.push([d, 'Factory pack', 'Also plays in packs without their own choice.']);
+  for (const r of rows.filter(r => r.type === 1 && r.pad).sort((a, b) => a.pad - b.pad)) list.push([r, `Pack ${r.pad}${r.name ? `: ${r.name}` : ''}`, '']);
+  if (!rows.some(r => r.type === 1)) box.appendChild(el('p', 'No packs on the card. Add packs with Novation Components. The factory pack works without them.', 'warn'));
+  for (const [r, name, sub] of list) {
+    const row = el('div', '', 'sound-row'), t = el('div'), sel = el('select');
+    t.appendChild(el('strong', name)); if (sub) t.appendChild(el('div', sub, 'note'));
+    const cur = r.effective === 2 && r.effectiveName ? r.effectiveName.toLowerCase() + '.dse' : 'samples';
+    const opts = [['samples', 'Samples'], ...files.map(f => [f, label(f)])];
+    if (!opts.some(([v]) => v === cur)) opts.push([cur, `${label(cur)} (other)`]);
+    for (const [v, txt] of opts) { const o = el('option', txt); o.value = v; sel.appendChild(o); }
+    sel.value = cur; sel.dataset.was = cur; sel.dataset.type = String(r.type); sel.dataset.selector = String(r.selector);
+    if (!LL.writable(r, S.snapshot)) { sel.disabled = true; t.appendChild(el('div', 'Cannot be changed here.', 'warn')); }
+    row.append(t, sel); box.appendChild(row);
+  }
+}
+async function saveSounds() {
+  const actions = S.actions;
+  for (const sel of document.querySelectorAll('#sounds select')) {
+    if (sel.disabled || sel.value === sel.dataset.was) continue;
+    const r = S.snapshot?.rows.find(x => x.type === +sel.dataset.type && x.selector === +sel.dataset.selector);
+    const name = sel.value === 'samples' ? null : LL.engineName(sel.value);
+    const res = r ? await actions.act('Save the sound', c => LL.pointer(c, r, name, S.snapshot)) : { ok: false };
+    const snap = res.ok ? await scan(actions) : null;
+    if (!snap) { note('Not saved. Select Back, then Start again.', 'bad'); return false; }
+    sel.dataset.was = sel.value;
+  }
+  status('Sounds saved.', 'ok'); return true;
+}
+
+// ---- navigation
+$('next').onclick = async () => {
+  if (S.busy) return;
+  if (S.step === 1) S.step = S.bootOk && S.app === fwLabel ? 3 : 2;
+  else if (S.step === 2) S.step = 3;
+  else if (S.step === 3) { S.step = 4; sounds(); }
+  else if (S.step === 4) { busy(true); const ok = await saveSounds(); busy(false); if (!ok) return; S.step = 5; note(''); }
+  if (S.step === 3) note('');
+  draw();
+};
+$('back').onclick = () => {
+  if (S.busy || S.step === 1) return;
+  S.step = S.step === 3 && S.bootOk && S.app === fwLabel && !S.fwDone ? 1 : S.step - 1;
+  if (S.step === 4) sounds(); else note('');
+  draw();
+};
+window.addEventListener('beforeunload', e => { if (S.busy) { e.preventDefault(); e.returnValue = ''; } });
+draw();
+})();
+</script>
+</body>
+</html>

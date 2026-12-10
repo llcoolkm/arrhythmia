@@ -52,7 +52,7 @@ The picker shows up to 32 module files, on pads 1 to 32. Pad 1 is top left, pads
 
 Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html) in Chrome. It manages engines and modules
 on the microSD card over USB. The old `web/modules.html` address forwards to this page. Firmware installation
-uses the [separate installer](https://llcoolkm.github.io/arrhythmia/web/?manual).
+uses the [separate installer](https://llcoolkm.github.io/arrhythmia/web/).
 
 The page requires Chrome with Web MIDI and SysEx, and arrhythmia-firmware with the card writer.
 
