@@ -14,18 +14,17 @@ Pluggable engines load on track 8. The 0.3.3 release has four engine files. The 
 | `rings.dse` 1.2.1 | Rings: struck and plucked resonators | 9, on page 2 of the Sample view | 4 |
 | `303.dse` 1.0.0 | 303: a bass line synth with accent and slide | 16 presets, on page 2 of the Sample view | 1 |
 
-## Install and select an engine
+## Change the engine of a pack
 
-The formant and Rings engines need firmware build 7400 or later. The loader refuses to install any engine file on
-firmware below build 7400. Update the firmware first ([install.md](install.md)).
+The engines must be on the card first: in the loader, **Put engines on the card** ([install.md](install.md#add-the-engines)).
 
-1. Download `formant.dse` or `rings.dse` from the release page: <https://github.com/llcoolkm/arrhythmia/releases>.
-2. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html) in Chrome and connect.
-3. Under **Engines**, select **Scan card**.
-4. Add the engine file. This writes `engines/formant.dse` or `engines/rings.dse`.
-5. Select a pack row, choose the engine and press **Save choice**.
-6. Save project edits on the unit.
-7. Load the pack in the stock **Packs** view.
+1. Connect the unit by USB. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html) in Chrome.
+2. Click **Connect MIDI**, then **Scan card**.
+3. Click the pack in the grid (its folder name, for example `05_Keys`).
+4. Choose the engine, or **Samples**. Click **Save choice**.
+5. On the unit, save your project. Then load the pack again: **Shift + Projects**, the pad of the pack, **Play**.
+
+Track 8 now plays the engine. One pack plays one engine. The unit has no engine menu.
 
 With a card reader, copy the file into the folder `engines` of the card. Write the file name, for example
 `rings.dse`, as the one line of the pack's `engine.cfg`, or of `engines/default.cfg`
@@ -205,7 +204,7 @@ a port of Open303 by Robin Schmidt, MIT licence ([notice](#notice-for-the-303-po
 time.
 
 The loader catalogue lists `303.dse` 1.0.0: km, built on Open303 by Robin Schmidt, MIT. Install it and select it for a
-pack as in [Install and select an engine](#install-and-select-an-engine). The file is format minor 2 with step tools,
+pack as in [Change the engine of a pack](#change-the-engine-of-a-pack). The file is format minor 2 with step tools,
 so it needs firmware build 7466 or later. The loader does not offer it to older firmware. Firmware 0.3.2 and build 7448
 refuse it, and the pack plays samples.
 

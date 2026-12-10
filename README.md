@@ -37,6 +37,16 @@ Arrhythmia is not affiliated with Novation or Focusrite. Novation and Focusrite 
 * **Loader.** A web page that puts engines and modules on the microSD card over USB
   ([loader](https://llcoolkm.github.io/arrhythmia/web/loader.html)).
 
+## Change the engine of a pack
+
+1. Connect the unit by USB. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html) in Chrome.
+2. Click **Connect MIDI**, then **Scan card**.
+3. Click the pack in the grid (its folder name, for example `05_Keys`).
+4. Choose the engine, or **Samples**. Click **Save choice**.
+5. On the unit, save your project. Then load the pack again: **Shift + Projects**, the pad of the pack, **Play**.
+
+Track 8 now plays the engine. One pack plays one engine. The unit has no engine menu.
+
 ## Bug fixes
 
 * **Parameter locks.** On the stock firmware, a parameter lock stays active on the next steps until you turn the
