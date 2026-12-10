@@ -61,9 +61,10 @@ body.setup #next, body.setup #stockbtn, body.setup #save, body.setup #buildrow, 
 <li>Select <b>Install</b>. When <b>Play</b> flashes on the unit, press <b>Play</b>.</li></ol>
 </div>
 <p id="wiz-note"></p>
+<p class="sub">Back to stock and other options: <a href="index.html?manual">manual installer</a>.</p>
 </section>
 <h1>Arrhythmia</h1>
-<p class="setup-link"><b>New to Arrhythmia?</b> <a href="index.html?setup">Use the setup</a>: it installs everything, step by step.</p>
+<p class="setup-link"><b>New to Arrhythmia?</b> <a href="./">Use the setup</a>: it installs everything, step by step.</p>
 <p class="sub">Custom firmware for the Novation Circuit Rhythm. An independent project, not affiliated with or endorsed
 by the maker of the instrument.</p>
 <p class="sub">This installer runs in Chrome (tested; Edge untested) with Web MIDI and SysEx. Your stock firmware file is patched
@@ -657,7 +658,7 @@ if (typeof module !== 'undefined') module.exports = CR;
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
-const setupMode = new URLSearchParams(location.search).has('setup');   // the step-by-step setup (wizard)
+const setupMode = !new URLSearchParams(location.search).has('manual');   // the step-by-step setup (wizard) is the default; ?manual shows the full installer
 let wizStep = 1, unitApp = null, unitBootOk = false, firmwareDone = false;
 const PRODUCT = 'Arrhythmia';
 const OLD_PRODUCT = 'Arrhythmia';   // name of the releases before the rename
