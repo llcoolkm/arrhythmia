@@ -72,7 +72,7 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 <h2>Get the Novation firmware</h2>
 <p id="fw-on" class="ok" hidden>Arrhythmia <span class="ver"></span> is already on the unit.</p>
 <div id="fw-get">
-<p>Arrhythmia is made from the Novation firmware 2.0.1. Download it from Novation; this page cannot download it for you.</p>
+<p>Arrhythmia is made from the Novation firmware 2.0.1. Download it, then select the downloaded file.</p>
 <div class="row"><span class="num">1</span><a class="button" id="download" href="https://components.novationmusic.com/api/v2/firmwares/169/file">Download the Novation firmware</a></div>
 <div class="row"><span class="num">2</span><button id="pick">Select the downloaded file</button><input type="file" id="stock" accept=".syx" hidden><span id="picked" class="sub"></span></div>
 </div>
@@ -197,29 +197,30 @@ try {
 // ---- step 1: connect (installer session)
 async function midi() { if (!S.access) S.access = await navigator.requestMIDIAccess({ sysex: true }); return S.access; }
 function unitPair(session) { const p = session.pairs(); return p.find(x => /circuit rhythm/i.test(x.name)) || p[0] || null; }
-async function connect() {
+async function connect(quiet) {   // quiet: the check when the page opens; it shows nothing when it finds no unit
   if (S.busy) return;
-  busy(true); S.app = null; S.bootOk = false; note('');
+  busy(true); S.app = null; S.bootOk = false; if (!quiet) note('');
+  const tell = (t, c) => { if (!quiet || c === 'ok') note(t, c); };
   try {
-    if (!navigator.requestMIDIAccess) { note('This browser has no Web MIDI. Use Chrome.', 'bad'); return; }
-    let access; try { access = await midi(); } catch (e) { note('MIDI is not allowed. Allow MIDI for this page in Chrome, then select Connect again.', 'bad'); return; }
+    if (!navigator.requestMIDIAccess) { tell('This browser has no Web MIDI. Use Chrome.', 'bad'); return; }
+    let access; try { access = await midi(); } catch (e) { tell('MIDI is not allowed. Allow MIDI for this page in Chrome, then select Connect again.', 'bad'); return; }
     if (S.mls) { await S.mls.dispose(); S.mls = null; S.actions = null; }
     if (!S.crs) { S.crs = new CR.Session(access, log); S.crs.onchange = () => draw(); }
     const pair = unitPair(S.crs);
-    if (!pair) { note('No unit found. Examine the USB cable and turn the unit on. Then select Connect again.', 'bad'); return; }
+    if (!pair) { tell('No unit found. Examine the USB cable and turn the unit on. Then select Connect again.', 'bad'); return; }
     await S.crs.open(pair);
     // The first version question after the port opens can go unanswered; it only reads, so ask up to three times.
     let v = null;
     for (let i = 0; i < 3 && !v; i++) { if (i) await new Promise(r => setTimeout(r, 700)); v = await CR.probeVersion(S.crs.link); if (!v) log(`no version reply (try ${i + 1})`); }
-    if (!v) { note('The unit does not answer. Turn it off and on, then select Connect again.', 'bad'); return; }
+    if (!v) { tell('The unit does not answer. Turn it off and on, then select Connect again.', 'bad'); return; }
     S.app = v.app.build; S.bootOk = v.boot.build === 4799;
     log(`unit: bootloader ${v.boot.build}, application ${v.app.build}`);
-    if (!S.bootOk) note(`Bootloader ${v.boot.build}: this setup supports the Circuit Rhythm with bootloader 4799 only.`, 'bad');
-    else if (S.step === 2 && !current() && !S.payload) note(`${S.app === CR.STOCK_LABEL ? 'The unit runs the Novation firmware.' : `The unit runs build ${S.app}.`} It needs Arrhythmia ${version}: select Back, and get the Novation firmware file first.`, 'warn');
-  } catch (e) { note(e.message, 'bad'); log(e.message); }
+    if (!S.bootOk) tell(`Bootloader ${v.boot.build}: this setup supports the Circuit Rhythm with bootloader 4799 only.`, 'bad');
+    else if (S.step === 2 && !current() && !S.payload) tell(`${S.app === CR.STOCK_LABEL ? 'The unit runs the Novation firmware.' : `The unit runs build ${S.app}.`} It needs Arrhythmia ${version}: select Back, and get the Novation firmware file first.`, 'warn');
+  } catch (e) { tell(e.message, 'bad'); log(e.message); }
   finally { busy(false); }
 }
-$('connect').onclick = connect;
+$('connect').onclick = () => connect(false);
 
 // ---- step 2: firmware
 // The file picker opens in the Downloads folder where Chrome supports it; else the plain file input.
@@ -553,7 +554,7 @@ $('back').onclick = () => {
   if (S.step === 6) sounds(); else note('');
   draw();
 };
-if (navigator.permissions) navigator.permissions.query({ name: 'midi', sysex: true }).then(p => { if (p.state === 'granted') connect(); }).catch(() => {});
+if (navigator.permissions) navigator.permissions.query({ name: 'midi', sysex: true }).then(p => { if (p.state === 'granted') connect(true); }).catch(() => {});
 window.addEventListener('beforeunload', e => { if (S.busy) { e.preventDefault(); e.returnValue = ''; } });
 draw();
 })();
