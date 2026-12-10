@@ -1284,7 +1284,7 @@ function showPacks() {
  $('packs').replaceChildren(); $('pack-details').replaceChildren(); $('default-engine').replaceChildren(); selectedPack=null;
  const rows=snapshot ? snapshot.rows : [];
  const none=!!snapshot && !snapshot.flags && !rows.some(r=>r.type===1);   // a card without pack folders: only the default applies
- if(none) line($('pack-details'),'No pack folders on the card. Use Default instrument: it sets the engine of every pack.');
+ if(none) line($('pack-details'),'No packs on the card. Add packs with Novation Components. Until then, Default instrument sets the engine of the factory pack.','warn');
  for(let pad=1;pad<=32 && !none;pad++) {
   const r=rows.find(r=>r.type===1 && r.pad===pad), b=el('button');
   b.appendChild(el('strong',String(pad)));
