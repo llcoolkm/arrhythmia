@@ -35,7 +35,13 @@ a.button { padding:8px 16px; border-radius:6px; border:1px solid var(--accent); 
 .items h3 { font-size:1em; margin:6px 0 0; } .items p { margin:0 0 4px; }
 .items ul { list-style:none; padding:0; margin:0; }
 .items li { display:flex; justify-content:space-between; gap:8px; padding:3px 0; border-bottom:1px solid var(--line); }
+.items li label { display:flex; gap:8px; align-items:center; } .items li input { width:18px; height:18px; margin:0; accent-color:#2b5fb4; }
 .items li span { color:var(--muted); text-align:right; } .items li span.ok { color:var(--ok); } .items li span.warn { color:var(--warn); } .items li span.bad { color:var(--bad); } .items li span.busy { color:var(--accent); }
+.pack-grid { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:6px; margin:10px 0; }
+.pack-grid button { padding:6px 2px; min-height:64px; overflow-wrap:anywhere; font-size:.85em; line-height:1.25; }
+.pack-grid button[aria-pressed="true"], #pack-factory[aria-pressed="true"] { outline:2px solid var(--accent); }
+.pack-grid .pe { font-weight:600; margin-top:2px; } .pack-grid .changed .pe, #pack-factory.changed { color:var(--accent); }
+@media (max-width:520px) { .pack-grid { grid-template-columns:repeat(4, minmax(0, 1fr)); } }
 .nav { display:flex; justify-content:space-between; gap:8px; margin-top:22px; }
 .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
 #prompt { display:none; border:2px solid var(--warn); border-radius:8px; padding:14px; margin:10px 0; font-size:1.15em; font-weight:600; }
@@ -93,20 +99,23 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 <h2>Load the engines</h2>
 <p>An engine is an instrument for Track 8. This step loads the engine files onto the microSD card of the unit, over the USB cable. In step 6 you choose an engine for each pack.</p>
 <div class="items"><ul id="items-engines"></ul></div>
-<div class="row"><button id="load-engines" class="primary">Load the engines</button></div>
+<div class="row"><button id="load-engines" class="primary">Read the card</button></div>
 </div>
 
 <div data-step="5" hidden>
 <h2>Load the modules</h2>
 <p>A module is a small program that uses the pads: visualizers, a paint program, a drum sequencer and games. This step loads the module files onto the microSD card, over the USB cable. Files that you added yourself stay on the card.</p>
 <div class="items"><ul id="items-modules"></ul></div>
-<div class="row"><button id="load-modules" class="primary">Load the modules</button></div>
+<div class="row"><button id="load-modules" class="primary">Read the card</button></div>
 </div>
 
 <div data-step="6" hidden>
 <h2>Choose an engine for each pack</h2>
-<p>The engine you choose plays on Track 8. <b>Samples</b> keeps the samples of the pack. A pack is a set of projects and samples; <b>Shift + Projects</b> on the unit shows them.</p>
+<p>A pack is a set of projects and samples. The pads below are the pads of <b>Shift + Projects</b> on the unit. Select a pack, then choose its engine. The engine plays on Track 8; <b>Samples</b> keeps the samples of the pack.</p>
 <div id="sounds"></div>
+<div class="row"><button id="pack-factory"></button></div>
+<div id="packgrid" class="pack-grid" aria-label="Packs"></div>
+<div id="packpick" class="row"></div>
 </div>
 
 <div data-step="7" hidden>
@@ -133,7 +142,7 @@ let lastLog = '';
 const log = s => { if (s === lastLog) return; lastLog = s; $('log').textContent += s + '\n'; };   // a repeated line once
 let CR, ML, LL, CRE3USB, release, fwLabel, version = '';
 const S = { step: 1, busy: false, access: null, crs: null, mls: null, actions: null, ctx: { pending: null },
-            app: null, bootOk: false, fwDone: false, payload: null, catalogue: new Map(), snapshot: null, enginesDone: false, modulesDone: false };
+            app: null, bootOk: false, fwDone: false, payload: null, catalogue: new Map(), snapshot: null, read: { engines: false, modules: false } };
 let nonce = crypto.getRandomValues(new Uint16Array(1))[0] & 0x3FFF;
 
 function status(s, cls) { $('status').textContent = s; $('status').className = cls || ''; }
@@ -148,12 +157,14 @@ function draw() {
   $('install').disabled = S.busy || !S.payload || S.fwDone;
   $('install').textContent = S.fwDone ? 'Installed' : 'Install';
   $('stock').disabled = S.busy; $('pick').disabled = S.busy;
-  for (const b of ['load-engines', 'load-modules']) $(b).disabled = S.busy;
+  drawItems();
+  for (const kind of ['engines', 'modules']) { const b = $(`load-${kind}`), r = S.read[kind], n = toLoad(kind).length;
+    b.textContent = !r ? 'Read the card' : n ? `Load ${n} ${n === 1 ? kind.slice(0, -1) : kind}` : 'All up to date';
+    b.disabled = S.busy || (!!r && !n); }
   $('fw-on').hidden = !current(); $('fw-get').hidden = current();
   $('conn-on').hidden = !S.bootOk; $('conn-how').hidden = $('conn-row').hidden = S.bootOk;
   const already = current() && !S.fwDone;
   $('inst-on').hidden = !already; $('inst-how').hidden = already;
-  $('load-engines').textContent = S.enginesDone ? 'Load again' : 'Load the engines'; $('load-modules').textContent = S.modulesDone ? 'Load again' : 'Load the modules';
   $('back').disabled = S.busy || S.step === 1;
   $('next').hidden = S.step === 7;
   $('next').textContent = S.step === 6 ? 'Save and continue' : 'Next';
@@ -201,7 +212,7 @@ async function connect() {
     S.app = v.app.build; S.bootOk = v.boot.build === 4799;
     log(`unit: bootloader ${v.boot.build}, application ${v.app.build}`);
     if (!S.bootOk) note(`Bootloader ${v.boot.build}: this setup supports the Circuit Rhythm with bootloader 4799 only.`, 'bad');
-    else if (!S.payload) note(`${S.app === CR.STOCK_LABEL ? 'The unit runs the Novation firmware.' : `The unit runs build ${S.app}.`} It needs Arrhythmia ${version}: select Back, and get the Novation firmware file first.`, 'warn');
+    else if (S.step === 2 && !current() && !S.payload) note(`${S.app === CR.STOCK_LABEL ? 'The unit runs the Novation firmware.' : `The unit runs build ${S.app}.`} It needs Arrhythmia ${version}: select Back, and get the Novation firmware file first.`, 'warn');
   } catch (e) { note(e.message, 'bad'); log(e.message); }
   finally { busy(false); }
 }
@@ -305,14 +316,24 @@ async function catalogue(build) {
     S.catalogue.set(entry.file, { entry, blob, asset: await LL.checkAsset(blob, entry, build, cardOnly) });
   }
 }
-// The lists of what steps 4 and 5 load, with a state for each file.
+// Steps 4 and 5: the button first reads the card and lists each file with its state; then it loads the ticked ones.
+// A file that differs from the published one is ticked: it is most likely from an earlier release.
 const itemState = new Map();
 const moduleLabel = f => { const n = ML.nameOf(f).slice(2); return n.charAt(0).toUpperCase() + n.slice(1); };
-function item(kind, file, label, state, cls) { itemState.set(`${kind}:${file}`, { kind, file, label, state, cls: cls || '' }); drawItems(); }
+function item(kind, file, label, state, cls, pick) {
+  const old = itemState.get(`${kind}:${file}`);
+  itemState.set(`${kind}:${file}`, { kind, file, label, state, cls: cls || '', pick: !!pick, on: pick ? (old && old.pick ? old.on : true) : false });
+  draw();
+}
+const toLoad = kind => [...itemState.values()].filter(i => i.kind === kind && i.pick && i.on);
 function drawItems() {
   for (const kind of ['engines', 'modules']) {
     const ul = $(`items-${kind}`); ul.replaceChildren();
-    for (const it of itemState.values()) if (it.kind === kind) { const li = el('li'); li.append(el('b', it.label), el('span', it.state, it.cls)); ul.appendChild(li); }
+    for (const it of itemState.values()) if (it.kind === kind) {
+      const li = el('li'), lab = el('label');
+      if (it.pick) { const cb = el('input'); cb.type = 'checkbox'; cb.checked = it.on; cb.disabled = S.busy; cb.onchange = () => { it.on = cb.checked; draw(); }; lab.appendChild(cb); }
+      lab.appendChild(el('b', it.label)); li.append(lab, el('span', it.state, it.cls)); ul.appendChild(li);
+    }
   }
 }
 let listed = false;
@@ -339,77 +360,108 @@ async function cardReady(again) {
   if (!snap || snap.flags) return stop(`The card cannot be read. Turn the unit off and on. ${again}`);
   return actions;
 }
-async function loadEngines() {
-  if (S.busy) return;
-  const again = 'Then select Load the engines again.';
-  S.enginesDone = false; note(''); draw();
-  const actions = await cardReady(again); if (!actions) return;
-  const stop = t => { note(t, 'bad'); draw(); };
-  const files = [...S.catalogue.keys()]; let n = 0;
-  for (const file of files) {
-    const it = S.catalogue.get(file), row = S.snapshot.rows.find(r => r.type === 2 && r.file.toLowerCase() === file);
-    n++;
-    if (LL.engineState(row, it.asset).action === 'Remove from card') { item('engines', file, it.entry.name, 'already on the card', 'ok'); continue; }
-    item('engines', file, it.entry.name, 'loading...', 'busy');
-    S.sending = `${it.entry.name} (${n} of ${files.length})`;
-    const r = await actions.act(`Load ${it.entry.name}`, c => LL.put(c, it.blob, S.build, { file, entry: it.entry }));
-    S.sending = '';
-    if (!r.ok) { item('engines', file, it.entry.name, 'not loaded', 'bad'); return stop(`${it.entry.name} did not load. ${again}`); }
-    item('engines', file, it.entry.name, 'loaded', 'ok');
+function engineStates() {
+  for (const [file, it] of S.catalogue) {
+    const row = S.snapshot.rows.find(r => r.type === 2 && r.file.toLowerCase() === file), st = LL.engineState(row, it.asset);
+    if (st.action === 'Remove from card') item('engines', file, it.entry.name, 'up to date', 'ok');
+    else if (st.action === 'Put on card') item('engines', file, it.entry.name, 'not on the card', '', true);
+    else item('engines', file, it.entry.name, 'other version on the card', 'warn', true);
   }
-  if (!(await scan(actions))) return stop(`The card cannot be read. ${again}`);
-  S.enginesDone = true; status('The engines are on the card.', 'ok'); note('Done.', 'ok'); draw();
 }
-async function loadModules() {
+async function engines() {
   if (S.busy) return;
-  const again = 'Then select Load the modules again.';
-  S.modulesDone = false; note(''); draw();
-  const actions = await cardReady(again); if (!actions) return;
-  const stop = t => { note(t, 'bad'); draw(); };
-  let want = [];
-  try {
+  note(''); const again = 'Then select the button again.';
+  if (!S.read.engines) {
+    busy(true); const actions = await cardReady(again); busy(false); if (!actions) return;
+    engineStates(); S.read.engines = true; status('Card read.', 'ok'); draw(); return;
+  }
+  const actions = S.actions, jobs = toLoad('engines'); let n = 0;
+  for (const j of jobs) {
+    const it = S.catalogue.get(j.file); n++;
+    item('engines', j.file, j.label, 'loading...', 'busy', true);
+    S.sending = `${j.label} (${n} of ${jobs.length})`;
+    const r = await actions.act(`Load ${j.label}`, c => LL.put(c, it.blob, S.build, { file: j.file, entry: it.entry }));
+    S.sending = '';
+    if (!r.ok) { item('engines', j.file, j.label, 'not loaded', 'bad', true); note(`${j.label} did not load. ${again}`, 'bad'); return; }
+  }
+  if (!(await scan(actions))) { note(`The card cannot be read. ${again}`, 'bad'); draw(); return; }
+  engineStates(); status('Engines loaded.', 'ok'); note('Done.', 'ok'); draw();
+}
+let moduleBlobs = null;
+async function publishedModules() {
+  if (moduleBlobs) return moduleBlobs;
+  const out = new Map();
+  for (const a of ML.MODULE_ASSETS) {
+    const name = ML.nameOf(a.file), f = ML.PUBLISHED.find(p => ML.nameOf(p) === name);
+    const r = await fetch(`modules/${f}`, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(`modules/${f} (HTTP ${r.status})`);
+    const blob = new Uint8Array(await r.arrayBuffer());
+    if (blob.length !== a.size || ML.crc32(blob) !== a.crc) throw new Error(`${a.file}: wrong file`);
+    out.set(a.file, { name: String(+a.file.slice(0, 2)).padStart(2, '0') + name.slice(2), blob, file: a.file });
+  }
+  return moduleBlobs = out;
+}
+// Reads the Modules folder: each published module is up to date, another version, or not on the card.
+async function readModules(actions) {
+  const r = await actions.act('Read the modules', async c => {
+    const listed = await c.list(); if (listed.capped) throw new ML.CardError('conflict', 'The module list is incomplete.');
+    const out = new Map();
     for (const a of ML.MODULE_ASSETS) {
-      const name = ML.nameOf(a.file), f = ML.PUBLISHED.find(p => ML.nameOf(p) === name);
-      const r = await fetch(`modules/${f}`, { cache: 'no-cache' });
-      if (!r.ok) throw new Error(`modules/${f} (HTTP ${r.status})`);
-      const blob = new Uint8Array(await r.arrayBuffer());
-      if (blob.length !== a.size || ML.crc32(blob) !== a.crc) throw new Error(`${a.file}: wrong file`);
-      want.push({ name: String(+a.file.slice(0, 2)).padStart(2, '0') + name.slice(2), blob, file: a.file });
+      const e = listed.files.find(f => f.name.toLowerCase() === a.file.toLowerCase());
+      // another file whose name starts with the same pad number: the pad is taken; that file is never touched
+      const other = listed.files.find(f => f !== e && /^\d\d/.test(f.name) && +f.name.slice(0, 2) === +a.file.slice(0, 2));
+      out.set(a.file, { v: e ? await c.verify(ML.nameOf(e.name)) : null, other: other ? other.name : null });
     }
-  } catch (e) { return stop(`Cannot download ${e.message}. ${again}`); }
-  // A module whose card file is not a published version stays (it can be the user's own file); the others load.
-  const m = await actions.act('Load the modules', async c => {
+    return out;
+  });
+  if (!r.ok) return false;
+  for (const a of ML.MODULE_ASSETS) {
+    const { v, other } = r.value.get(a.file);
+    if (other) item('modules', a.file, moduleLabel(a.file), `pad ${+a.file.slice(0, 2)} is used by ${other}`, 'warn');
+    else if (!v) item('modules', a.file, moduleLabel(a.file), 'not on the card', '', true);
+    else if (v.size === a.size && v.crc === a.crc) item('modules', a.file, moduleLabel(a.file), 'up to date', 'ok');
+    else item('modules', a.file, moduleLabel(a.file), 'different file on the card: replace', 'warn', true);
+  }
+  return true;
+}
+async function modules() {
+  if (S.busy) return;
+  note(''); const again = 'Then select the button again.';
+  if (!S.read.modules) {
+    busy(true); const actions = await cardReady(again); busy(false); if (!actions) return;
+    if (!(await readModules(actions))) { note(`The modules on the card cannot be read. ${again}`, 'bad'); draw(); return; }
+    S.read.modules = true; status('Card read.', 'ok'); draw(); return;
+  }
+  let blobs; try { blobs = await publishedModules(); } catch (e) { note(`Cannot download ${e.message}. ${again}`, 'bad'); draw(); return; }
+  const picked = toLoad('modules'), replace = picked.filter(i => i.cls === 'warn');
+  let want = picked.map(i => blobs.get(i.file));
+  const m = await S.actions.act('Load the modules', async c => {
+    for (const i of replace) { item('modules', i.file, i.label, 'replacing...', 'busy', true); await c.del(ML.nameOf(i.file)); }   // the other version goes first
     let jobs = null;
-    for (let tries = 0; tries <= ML.MODULE_ASSETS.length && !jobs; tries++) {
+    for (let tries = 0; tries <= want.length && !jobs; tries++) {
       try { const prepared = await ML.prepareModulePlan(c, want, false); jobs = await ML.recheckModulePlan(c, prepared, want, false); }
       catch (e) {
-        const name = (/Conflict: (\S+?)\.mod differs/.exec(e.message) || [])[1], pad = +((/Conflict on pad (\d+)/.exec(e.message) || [])[1] || 0);
-        const hit = want.find(d => (name && d.name.toLowerCase() === name.toLowerCase()) || (pad && +d.name.slice(0, 2) === pad));
+        const pad = +((/Conflict on pad (\d+)/.exec(e.message) || [])[1] || 0), hit = want.find(d => pad && +d.name.slice(0, 2) === pad);
         if (e.kind !== 'conflict' || !hit) throw e;
         want = want.filter(d => d !== hit); log(e.message);
-        item('modules', hit.file, moduleLabel(hit.file), 'kept: another version is on the card', 'warn');
+        item('modules', hit.file, moduleLabel(hit.file), 'not loaded: another file uses its pad', 'bad');
       }
     }
     if (!jobs) throw new ML.CardError('conflict', 'The module plan did not settle.');
-    const writes = new Set(jobs.filter(j => j.op === 'write').map(j => j.name.toLowerCase()));
-    for (const d of want) if (!writes.has(d.name.toLowerCase())) item('modules', d.file, moduleLabel(d.file), 'already on the card', 'ok');
     for (const j of jobs) {
       const d = want.find(x => x.name.toLowerCase() === j.name.toLowerCase());
-      if (d) item('modules', d.file, moduleLabel(d.file), 'loading...', 'busy');
+      if (d) item('modules', d.file, moduleLabel(d.file), 'loading...', 'busy', true);
       await ML.executeModulePlan(c, [j]);
-      if (d) item('modules', d.file, moduleLabel(d.file), 'loaded', 'ok'); else log(`removed an old copy: ${j.name}`);
+      if (!d) log(`removed an old copy: ${j.name}`);
     }
     return jobs.length;
   });
-  if (!m.ok) return stop(`The modules did not load${m.error ? ` (${m.error.message})` : ''}. ${again}`);
-  if (!(await scan(actions))) return stop(`The card cannot be read. ${again}`);
-  const kept = [...itemState.values()].filter(i => i.kind === 'modules' && i.cls === 'warn').map(i => i.label);
-  S.modulesDone = true; status('The modules are on the card.', 'ok');
-  note(kept.length ? `Done. ${kept.join(', ')}: another version is on the card, so it stays. To replace it, use the loader.` : 'Done.', kept.length ? 'warn' : 'ok');
-  draw();
+  if (!m.ok) { note(`The modules did not load${m.error ? ` (${m.error.message})` : ''}. ${again}`, 'bad'); draw(); return; }
+  if (!(await readModules(S.actions)) || !(await scan(S.actions))) { note(`The card cannot be read. ${again}`, 'bad'); draw(); return; }
+  status('Modules loaded.', 'ok'); note('Done.', 'ok'); draw();
 }
-$('load-engines').onclick = loadEngines;
-$('load-modules').onclick = loadModules;
+$('load-engines').onclick = engines;
+$('load-modules').onclick = modules;
 // Step 6 needs the card read; when steps 4 and 5 were skipped, it reads it here.
 async function goSounds() {
   if (S.busy) return;
@@ -425,39 +477,59 @@ function engineOk(file) {
   return S.catalogue.has(file) && !!row && row.compatible === 1 && row.kind >= 1 && row.kind <= 127 &&
          (S.build < CRE3USB.policy.minimum_app_build || row.engineFormat === 'CRE3');
 }
+// Step 6: the 32 pads of the Packs view; select one, choose its engine. Choices are written by Save and continue.
+const choice = new Map();   // `${type}:${selector}` -> 'samples' or an engine file
+let selKey = null;
+const rowKey = r => `${r.type}:${r.selector}`;
+const curOf = r => r.effective === 2 && r.effectiveName ? r.effectiveName.toLowerCase() + '.dse' : 'samples';
+const valOf = r => choice.has(rowKey(r)) ? choice.get(rowKey(r)) : curOf(r);
+const engineLabel = v => v === 'samples' ? 'Samples' : (S.catalogue.get(v)?.entry.name || v.replace(/\.dse$/, ''));
 function sounds() {
   const box = $('sounds'); box.replaceChildren(); note('');
   const rows = S.snapshot ? S.snapshot.rows : [];
   const files = [...S.catalogue.keys()].filter(engineOk);
-  const label = f => S.catalogue.get(f)?.entry.name || f.replace(/\.dse$/, '');
-  const list = [];
-  const d = rows.find(r => r.type === 3);
-  if (d) list.push([d, 'Factory pack', 'Also plays in packs without their own choice.']);
-  for (const r of rows.filter(r => r.type === 1 && r.pad).sort((a, b) => a.pad - b.pad)) list.push([r, `Pack ${r.pad}${r.name ? `: ${r.name}` : ''}`, '']);
+  const packs = rows.filter(r => r.type === 1 && r.pad), d = rows.find(r => r.type === 3);
+  const byKey = new Map(rows.filter(r => r.type === 1 || r.type === 3).map(r => [rowKey(r), r]));
   if (!files.length) box.appendChild(el('p', 'No engines on the card. To load them, select Back twice.', 'warn'));
-  if (!rows.some(r => r.type === 1)) box.appendChild(el('p', 'No packs on the card. Add packs with Novation Components. The factory pack works without them.', 'warn'));
-  for (const [r, name, sub] of list) {
-    const row = el('div', '', 'sound-row'), t = el('div'), sel = el('select');
-    t.appendChild(el('strong', name)); if (sub) t.appendChild(el('div', sub, 'note'));
-    const cur = r.effective === 2 && r.effectiveName ? r.effectiveName.toLowerCase() + '.dse' : 'samples';
-    const opts = [['samples', 'Samples'], ...files.map(f => [f, label(f)])];
-    if (!opts.some(([v]) => v === cur)) opts.push([cur, `${label(cur)} (other)`]);
-    for (const [v, txt] of opts) { const o = el('option', txt); o.value = v; sel.appendChild(o); }
-    sel.value = cur; sel.dataset.was = cur; sel.dataset.type = String(r.type); sel.dataset.selector = String(r.selector);
-    if (!LL.writable(r, S.snapshot)) { sel.disabled = true; t.appendChild(el('div', 'Cannot be changed here.', 'warn')); }
-    row.append(t, sel); box.appendChild(row);
+  if (!packs.length) box.appendChild(el('p', 'No packs on the card. Add packs with Novation Components. The factory pack works without them.', 'warn'));
+  const select = r => { selKey = rowKey(r); sounds(); };
+  const f = $('pack-factory');
+  f.hidden = !d;
+  if (d) {
+    f.textContent = `Factory pack: ${engineLabel(valOf(d))}`; f.title = 'Also plays in packs without their own choice.';
+    f.className = valOf(d) !== curOf(d) ? 'changed' : ''; f.setAttribute('aria-pressed', String(selKey === rowKey(d)));
+    f.disabled = S.busy || !LL.writable(d, S.snapshot); f.onclick = () => select(d);
   }
+  const grid = $('packgrid'); grid.replaceChildren();
+  for (let pad = 1; pad <= 32; pad++) {
+    const r = packs.find(x => x.pad === pad), b = el('button');
+    b.appendChild(el('strong', String(pad)));
+    b.appendChild(el('div', r ? (r.name || 'Pack') : 'Empty'));
+    if (r) { b.appendChild(el('div', engineLabel(valOf(r)), 'pe')); if (valOf(r) !== curOf(r)) b.className = 'changed'; b.onclick = () => select(r); }
+    b.disabled = S.busy || !r || !LL.writable(r, S.snapshot);
+    b.setAttribute('aria-pressed', String(!!r && selKey === rowKey(r)));
+    grid.appendChild(b);
+  }
+  const pick = $('packpick'); pick.replaceChildren();
+  const r = selKey && byKey.get(selKey);
+  if (!r) { pick.appendChild(el('span', 'Select a pack.', 'sub')); return; }
+  const sel = el('select'), opts = [['samples', 'Samples'], ...files.map(v => [v, engineLabel(v)])];
+  if (!opts.some(([v]) => v === curOf(r))) opts.push([curOf(r), `${engineLabel(curOf(r))} (other)`]);
+  for (const [v, t] of opts) { const o = el('option', t); o.value = v; sel.appendChild(o); }
+  sel.value = valOf(r); sel.disabled = S.busy;
+  sel.onchange = () => { if (sel.value === curOf(r)) choice.delete(selKey); else choice.set(selKey, sel.value); sounds(); };
+  pick.append(el('b', r.type === 3 ? 'Factory pack' : `Pack ${r.pad}${r.name ? `: ${r.name}` : ''}`), sel);
 }
 async function saveSounds() {
-  const actions = S.actions;
-  for (const sel of document.querySelectorAll('#sounds select')) {
-    if (sel.disabled || sel.value === sel.dataset.was) continue;
-    const r = S.snapshot?.rows.find(x => x.type === +sel.dataset.type && x.selector === +sel.dataset.selector);
-    const name = sel.value === 'samples' ? null : LL.engineName(sel.value);
-    const res = r ? await actions.act('Save the engine choice', c => LL.pointer(c, r, name, S.snapshot)) : { ok: false };
-    const snap = res.ok ? await scan(actions) : null;
-    if (!snap) { note('Not saved. Select Back, then Load onto the card again.', 'bad'); return false; }
-    sel.dataset.was = sel.value;
+  for (const [key, v] of [...choice]) {
+    const r = S.snapshot?.rows.find(x => rowKey(x) === key);
+    if (!r) { choice.delete(key); continue; }
+    if (v === curOf(r)) { choice.delete(key); continue; }
+    const name = v === 'samples' ? null : LL.engineName(v);
+    const res = await S.actions.act('Save the engine choice', c => LL.pointer(c, r, name, S.snapshot));
+    const snap = res.ok ? await scan(S.actions) : null;
+    if (!snap) { note('Not saved. Select Save and continue again.', 'bad'); sounds(); return false; }
+    choice.delete(key);
   }
   status('Engine choices saved.', 'ok'); return true;
 }
