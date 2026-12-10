@@ -42,12 +42,13 @@ td, th { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); 
 th { color:var(--muted); font-weight:normal; }
 #drop { border:2px dashed var(--line); border-radius:8px; padding:14px; text-align:center; color:var(--muted); }
 #drop.over { border-color:var(--accent); color:var(--fg); }
-.module-row { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px; margin:6px 0 14px; }
+.module-row { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px; margin:0 0 6px; }
 .module-row button { padding:8px 2px; min-height:64px; overflow-wrap:anywhere; }
 .module-row button[aria-pressed="true"] { outline:2px solid var(--accent); }
 .pack-grid { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px; margin:12px 0; }
 .pack-grid button { padding:8px 3px; overflow-wrap:anywhere; min-height:64px; }
 .pack-grid button[aria-pressed="true"] { outline:2px solid var(--accent); }
+.pack-grid .pack-engine { font-size:.85em; font-weight:700; margin-top:3px; }
 @media(max-width:520px) { .pack-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 progress { width:100%; height:18px; }
 #log { max-height:220px; overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:6px;
@@ -69,7 +70,6 @@ progress { width:100%; height:18px; }
 
 <section>
 <h2>Engines</h2>
-<p class="sub">Track 8 instrument</p>
 <div class="row"><button id="scan" disabled>Scan card</button></div>
 <div id="engines">Connect the unit to examine its engines.</div>
 <p>Choose an engine for each pack, or use Samples. Reload the pack on the unit to apply a saved choice.</p>
@@ -100,7 +100,6 @@ progress { width:100%; height:18px; }
 <div id="userfile" class="mono"></div>
 </div>
 <details><summary>Card files</summary>
-<p>A card command stops a running module. List and Verify can recover helper files left by an interrupted write, so they can change the card.</p>
 <div class="row"><button id="list" disabled>List</button></div><div id="files"></div>
 </details>
 </section>
@@ -122,7 +121,7 @@ const PREFIX = [0xF0, 0x00, 0x20, 0x29, 0x00];
 const PRE = [0xF0, 0x00, 0x20, 0x29, 0x00, 0x60];
 const CARD = 0x10, VERSION = 0x70;
 const VERSION_QUERY = Uint8Array.of(0xF0, 0x00, 0x20, 0x29, 0x00, 0x70, 0xF7);
-const SUBS = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0B, 0x0D, 0x0E, 0x0F, 0x11, 0x12, 0x13, 0x7F];
+const SUBS = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0B, 0x0D, 0x0E, 0x0F, 0x11, 0x12, 0x13, 0x15, 0x16, 0x7F];
 const PIECE = 32, SIZE_MIN = 26, MOD_MAX = 0x4000 - 0x400;
 const MAGIC1 = 0x314D5243, MAGIC2 = 0x324D5243, HDR1 = 24, HDR2 = 28;
 const BOOTLOADER_BUILD = 4799, STOCK_LABEL = 5706;
@@ -139,8 +138,8 @@ const RESULT = ['none', 'OK', 'No microSD card in the unit.',
   'The file on the card did not read back the same as the staged copy.', 'File not found on the card.', 'no Content task',
   'The unit is in the wrong state for this request.', 'The module memory of the unit is not available.',
   'Recovery of the helper files (name.tmp, name.old) on the card failed. Do not delete them by hand. Examine the card in a card reader.'];
-const PUBLISHED = ['01life.mod', '02rain.mod', '03balls.mod', '04stars.mod', '05lights.mod', '09paint.mod', '10euclid.mod', '11pulse.mod', '17snake.mod', '18mole.mod'];
-const MODULE_ASSETS = [{"file":"01life.mod","legacy":"03life.mod","size":3148,"crc":3297797465,"sha256":"5afda39947642c887b7d746328d4b84e823a4647598677b92d5e6fdc8176ae21"},{"file":"02rain.mod","legacy":"04rain.mod","size":3036,"crc":1374716334,"sha256":"52bb93a6ba80d3570435bb503d67d5d9fb88806d93f9ae28a44c07202bde4c59"},{"file":"03balls.mod","legacy":"05balls.mod","size":3164,"crc":3843932333,"sha256":"944c2bb7da3bb0f76e707704a2fd875875d35abf08f2c80252814bf978092f14"},{"file":"04stars.mod","legacy":"10stars.mod","size":164,"crc":1776939352,"sha256":"fe63caa0e36500b0150f9580ca356e36dbdd5f31ecfe522f26206b58f56c5c27"},{"file":"05lights.mod","legacy":"18lights.mod","size":1788,"crc":1044565864,"sha256":"08c028a9c067f00ba59a3df0933b3690b002e540f87c5827c5a479a8049f7a8e"},{"file":"09paint.mod","legacy":"01paint.mod","size":1612,"crc":4142082120,"sha256":"c10fb6bf9a4462475171e47ee6c02c853a1dee8b8cc1e03f784003d770e08a28"},{"file":"10euclid.mod","legacy":"02euclid.mod","size":11848,"crc":3273891736,"sha256":"b214a506d76f4598407290875883f403a680cc29b7ff613f2e6de113294d6c7f","previous":[{"version":"0.3.1","size":11776,"crc":3356894883,"sha256":"ae2722375255964b5e1264e0cc70736e562c3a2e63bf8110971169968728e3b6"},{"version":"0.3.0","size":11640,"crc":1736228139,"sha256":"33d241030311a6e64f579ebc8cf7e7f005b5fee4421e14e6529f9c84ab10a2f1"},{"version":"0.2.2","size":3144,"crc":2015758136,"sha256":"626cd28ea95d266fab1418a18debaac0b0ee67b8e46db1433f91df0ad0ae52f4"},{"size":5976,"crc":2914479779,"sha256":"133f0e31bbc8379b4432be9ddfe184e7a4e64f0b1c532f33d06112b06a1e26e0"}]},{"file":"11pulse.mod","legacy":"09pulse.mod","size":1472,"crc":2421732867,"sha256":"f94e225811cba83505cec20f74663ebe318997942356291d7a736a853369552a"},{"file":"17snake.mod","legacy":"17snake.mod","size":2300,"crc":1688310351,"sha256":"5cd832b88e0f1d02b282b7ee430778e96b26fab194c981917ee8a0484a410c40"},{"file":"18mole.mod","legacy":"19mole.mod","size":1864,"crc":1704705003,"sha256":"feaa70a5e5ccb1c22295315a911dfab7c7df76583969fa52182a4065d9a3133d"}];
+const PUBLISHED = ['01life.mod', '02rain.mod', '03balls.mod', '04stars.mod', '05lights.mod', '09paint.mod', '10euclid.mod', '11pulse.mod', '17snake.mod', '18mole.mod', '19pong.mod'];
+const MODULE_ASSETS = [{"file":"01life.mod","legacy":"03life.mod","size":3148,"crc":3297797465,"sha256":"5afda39947642c887b7d746328d4b84e823a4647598677b92d5e6fdc8176ae21"},{"file":"02rain.mod","legacy":"04rain.mod","size":3036,"crc":1374716334,"sha256":"52bb93a6ba80d3570435bb503d67d5d9fb88806d93f9ae28a44c07202bde4c59"},{"file":"03balls.mod","legacy":"05balls.mod","size":3164,"crc":3843932333,"sha256":"944c2bb7da3bb0f76e707704a2fd875875d35abf08f2c80252814bf978092f14"},{"file":"04stars.mod","legacy":"10stars.mod","size":164,"crc":1776939352,"sha256":"fe63caa0e36500b0150f9580ca356e36dbdd5f31ecfe522f26206b58f56c5c27"},{"file":"05lights.mod","legacy":"18lights.mod","size":1788,"crc":1044565864,"sha256":"08c028a9c067f00ba59a3df0933b3690b002e540f87c5827c5a479a8049f7a8e"},{"file":"09paint.mod","legacy":"01paint.mod","size":1612,"crc":4142082120,"sha256":"c10fb6bf9a4462475171e47ee6c02c853a1dee8b8cc1e03f784003d770e08a28"},{"file":"10euclid.mod","legacy":"02euclid.mod","size":12520,"crc":3632610766,"sha256":"39c06341b4578e179f120b37fe426957e47364f8bb8c504a829897d534cd211a","previous":[{"version":"0.3.2","size":11848,"crc":3273891736,"sha256":"b214a506d76f4598407290875883f403a680cc29b7ff613f2e6de113294d6c7f"},{"version":"0.3.1","size":11776,"crc":3356894883,"sha256":"ae2722375255964b5e1264e0cc70736e562c3a2e63bf8110971169968728e3b6"},{"version":"0.3.0","size":11640,"crc":1736228139,"sha256":"33d241030311a6e64f579ebc8cf7e7f005b5fee4421e14e6529f9c84ab10a2f1"},{"version":"0.2.2","size":3144,"crc":2015758136,"sha256":"626cd28ea95d266fab1418a18debaac0b0ee67b8e46db1433f91df0ad0ae52f4"},{"size":5976,"crc":2914479779,"sha256":"133f0e31bbc8379b4432be9ddfe184e7a4e64f0b1c532f33d06112b06a1e26e0"}]},{"file":"11pulse.mod","legacy":"09pulse.mod","size":1472,"crc":2421732867,"sha256":"f94e225811cba83505cec20f74663ebe318997942356291d7a736a853369552a"},{"file":"17snake.mod","legacy":"17snake.mod","size":2300,"crc":1688310351,"sha256":"5cd832b88e0f1d02b282b7ee430778e96b26fab194c981917ee8a0484a410c40"},{"file":"18mole.mod","legacy":"19mole.mod","size":1864,"crc":1704705003,"sha256":"feaa70a5e5ccb1c22295315a911dfab7c7df76583969fa52182a4065d9a3133d"},{"file":"19pong.mod","size":3696,"crc":2866632394,"sha256":"d3ea4b32807bc196e24810af04f28c95fd64602c3ac6c717e39f29343a202ee8"}];
 
 class CardError extends Error {
   constructor(kind, message, st) { super(message); this.kind = kind; this.st = st || null; }
@@ -220,7 +219,7 @@ function allowed(m) {
   if (m[5] === VERSION) return eq(m, VERSION_QUERY);
   if (m[5] === 0x60 && m[6] === 0x7D) return m.length === 13 && g7(m.subarray(7,12)) >= 0x400 && g7(m.subarray(7,12)) < 0x4000;
   if (m[5] !== 0x60 || m.length < 9 || m[6] !== CARD || !SUBS.includes(m[7])) return false;
-  const len = {11:9,13:18,14:25,15:17,17:11,18:12,19:17}[m[7]];
+  const len = {11:9,13:18,14:25,15:17,17:11,18:12,19:17,21:25,22:9}[m[7]];
   return !len || m.length === len;
 }
 
@@ -467,6 +466,12 @@ class Card {
     if (st.state === CW_JOB)
       return { running: true, text: `A card job (${JOB[st.job] || st.job}) still runs on the unit. If the sequencer ` +
                'plays, stop playback. Then select Check status again.' };
+    if (st.state === CW_STAGE && p && p.chunked) {
+      // A chunked engine install ends its own session (the next putChunked would do the same first): no restart needed.
+      await this.must(enc.end(), 'End');
+      this.ctx.pending = null; this.ctx.needsScan = true;
+      return { done: true, text: 'A staged chunked engine install was left on the unit and is now ended; the old file on the card is unchanged until a commit. Scan the card to examine the result before another write.' };
+    }
     if (st.state === CW_STAGE) return { running: true, text: 'A staged card operation remains. Restart the unit, reconnect, then scan the card before writing again.' };
     this.ctx.pending = null; this.ctx.needsScan = true;
     return { done: true, text: 'No card job is running. Scan the card to examine the result before another write.' };
@@ -490,14 +495,25 @@ class Session {
   async open(pair) {
     await this.close();
     if (typeof navigator !== 'undefined' && navigator.locks) {
-      const acquired = await new Promise((resolve, reject) => {
-        navigator.locks.request('circus-arrhythmia-card-midi-' + pair.output.id,
-          { mode: 'exclusive', ifAvailable: true }, lock => {
-            if (!lock) { resolve(false); return; }
-            return new Promise(release => { this.releaseOwnership = release; resolve(true); });
-          }).catch(reject);
-      });
-      if (!acquired) throw new CardError('busy', 'Another loader tab owns this MIDI port. Close it before connecting here.');
+      // Keep the legacy lock for compatibility with tabs already open before
+      // the rename. Fixed ordering and nonwaiting requests avoid migration races.
+      const releases = [];
+      try {
+        for (const prefix of ['circus-arrhythmia-card-midi-', 'arrhythmia-card-midi-']) {
+          const acquired = await new Promise((resolve, reject) => {
+            navigator.locks.request(prefix + pair.output.id,
+              { mode: 'exclusive', ifAvailable: true }, lock => {
+                if (!lock) { resolve(false); return; }
+                return new Promise(release => { releases.push(release); resolve(true); });
+              }).catch(reject);
+          });
+          if (!acquired) throw new CardError('busy', 'Another loader tab owns this MIDI port. Close it before connecting here.');
+        }
+        this.releaseOwnership = () => { for (const release of releases) release(); };
+      } catch (e) {
+        for (const release of releases) release();
+        throw e;
+      }
     }
     this.pair = pair;
     try { await pair.input.open(); await pair.output.open(); }
@@ -747,7 +763,7 @@ if (typeof module !== 'undefined') module.exports = ML;
 // Generated static CRE3 validation only; READY and execution remain device checks.
 const CRE3USB = (() => {
 'use strict';
-const policy={"format":"cre3-usb-policy/1","platform_id":1,"queue_abi":768,"memory_grants":7,"offered_capabilities":32,"shim_crc32":2960114900,"cycle_limit":65626,"max_bytes":15360,"envelope_state":"measured","release_version":"0.3.2","minimum_app_build":7400,"cre2_refused_from_app_build":7388,"cre2_refusal_release":"0.3.1","ui_minimum_app_build":7400};
+const policy={"format":"cre3-usb-policy/1","platform_id":1,"queue_abi":768,"memory_grants":7,"offered_capabilities":32,"shim_crc32":2960114900,"cycle_limit":65626,"usb_max_bytes":15360,"file_max_bytes":28672,"card_install_listed":true,"envelope_state":"measured","release_version":"0.3.2","minimum_app_build":7400,"cre2_refused_from_app_build":7388,"cre2_refusal_release":"0.3.1","ui_minimum_app_build":7400,"sound_slots_over_32_from_app_build":7436,"format_minor_2_from_app_build":7448,"step_tools_from_app_build":7466,"fm3_from_app_build":7466,"usb_chunked_min_app_build":7442,"catalogue_app_build":7474};
 const metadataBounds={"1":[1,24],"2":[1,32],"3":[1,32],"4":[1,128],"16":[2,13],"17":[3,3],"32":[11,22],"48":[2,13],"80":[21,52],"96":[10,10]};
 const reasons = {
  1: 'The file header or length is invalid.',
@@ -766,12 +782,16 @@ const reasons = {
  15: 'The engine needs too many queue entries for one pad press.',
  16: 'The engine class or config declaration is invalid.',
  17: 'The engine control records are invalid.',
- 18: 'The validator could not read the file.'
+ 18: 'The validator could not read the file.',
+ 23: 'The engine page knob records are invalid.',
+ 24: 'The step tool records are invalid.',
+ 25: 'The sound descriptor or the set records are invalid.',
+ 26: 'The page hue record is invalid.'
 };
-const image=Uint8Array.from(atob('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'), c=>c.charCodeAt(0));
+const image=Uint8Array.from(atob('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'), c=>c.charCodeAt(0));
 let instance=null;
 function fail(s){throw new ML.CardError('invalid',s);}
-function metadata(b,H,C,wanted,slots,minor) {
+function metadata(b,H,C,wanted,slots,minor,format) {
  let at=64+8*C;const seen=new Set(),warnings=[];
  const ascii=v=>Array.from(v).every(n=>n>=32 && n<=126);
  while(at<H) {
@@ -792,7 +812,7 @@ function metadata(b,H,C,wanted,slots,minor) {
    if([1,2,3,4].includes(tag) && !ascii(v))fail('CRE3 metadata text is not printable ASCII.');
    if(tag===3 && !/^[A-Za-z0-9][A-Za-z0-9.+-]*$/.test(String.fromCharCode(...v)))fail('CRE3 metadata license identifier.');
    if([0x10,0x11].includes(tag)) {
-    if(v[0]>21 || !(wanted & (1<<v[0])))fail('CRE3 metadata source id.');
+    if(v[0]>(format>=2?25:21) || !(wanted & (1<<v[0])))fail('CRE3 metadata source id.');
     if(tag===0x10?!ascii(v.subarray(1)):v[1]>1 || v[2]>127)fail('CRE3 metadata source detail.');
    }
    if(tag===0x20) {
@@ -807,18 +827,19 @@ function metadata(b,H,C,wanted,slots,minor) {
  return warnings;
 }
 function check(b) {
- if(!(b instanceof Uint8Array) || b.length<64 || b.length>policy.max_bytes)fail('CRE3 file has an invalid USB size.');
+ // The static grammar up to the card bound; whether a file of this size installs over USB is the caller's choice.
+ if(!(b instanceof Uint8Array) || b.length<64 || b.length>policy.file_max_bytes)fail('CRE3 file has an invalid size.');
  if(!instance) {
   try{instance=new WebAssembly.Instance(new WebAssembly.Module(image));}
   catch(e){fail('This browser cannot run the shared CRE3 validator.');}
  }
- new Uint8Array(instance.exports.memory.buffer,instance.exports.input_base(),policy.max_bytes).set(b);
+ new Uint8Array(instance.exports.memory.buffer,instance.exports.input_base(),policy.file_max_bytes).set(b);
  const code=instance.exports.check(b.length);
  if(code)fail(`CRE3 check ${code}: ${reasons[code] || "The file failed validation."}`);
  // Host policy only; the firmware's shared grammar still accepts experimental classes.
  if(b[24]>127)fail('CRE3 check 16: Engine classes 128 to 255 are experimental and are not supported by the platform 1 host policy.');
  const d=new DataView(b.buffer,b.byteOffset,b.byteLength),u=o=>d.getUint32(o,true),H=d.getUint16(4,true);
- const warnings=metadata(b,H,b[26],u(40),b[46],u(20)-0x300);
+ const warnings=metadata(b,H,b[26],u(40),b[46],u(20)-0x300,b[6]);
  return {format:'CRE3',size:b.length,crc:ML.crc32(b),build:u(28),kind:b[24],abi:u(20),base:u(16),bodyCRC:u(12),headerCRC:u(60),
   declaredCycles:u(52),uiCapabilities:b[27],staticEligible:true,runtimeReady:'not checked',deviceAdmissible:false,warnings};
 }
@@ -831,7 +852,8 @@ const LL = (() => {
 const enc = {
  scan: n => Uint8Array.from([...ML.PRE, 0x10, 0x11, ...ML.p7(n, 2), 0xF7]),
  row: (n, i) => Uint8Array.from([...ML.PRE, 0x10, 0x12, ...ML.p7(n, 2), i, 0xF7]),
- engineBegin: (b, name='fm') => Uint8Array.from([...ML.PRE, 0x10, 0x0E, ...ML.nameBytes(engineName(name)), ...ML.p7(b.length, 3), ...ML.p7(ML.crc32(b), 5), 0xF7]),
+ engineBegin: (b, name='fm', sub=0x0E) => Uint8Array.from([...ML.PRE, 0x10, sub, ...ML.nameBytes(engineName(name)), ...ML.p7(b.length, 3), ...ML.p7(ML.crc32(b), 5), 0xF7]),
+ chunk: () => Uint8Array.from([...ML.PRE, 0x10, 0x16, 0xF7]),
  engineVerify: (name='fm') => Uint8Array.from([...ML.PRE, 0x10, 0x0F, ...ML.nameBytes(engineName(name)), 0xF7]),
  engineDelete: (name='fm') => Uint8Array.from([...ML.PRE, 0x10, 0x13, ...ML.nameBytes(engineName(name)), 0xF7]),
  pointer: (p, fm) => Uint8Array.from([...ML.PRE, 0x10, 0x0D, p, ...(fm ? ML.nameBytes(engineName(fm===true?'fm':fm)) : new Array(8).fill(0)), 0xF7]),
@@ -853,17 +875,31 @@ function catalogue(value) {
  const names=new Set(),files=new Set(),kinds=new Set();
  const text=(value,max)=>typeof value==='string' && value.trim()===value && value.length>=1 && value.length<=max && /^[\x20-\x7e]+$/.test(value);
  for(const row of value.engines) {
-  if(!row || Object.keys(row).sort().join(',')!=='author,file,kind,licence,name,sha256,size,status,version') fail('Invalid engine catalogue entry.');
+  const keys=row && Object.keys(row).sort().join(',');
+  if(keys!=='author,file,kind,licence,name,sha256,size,status,version' && keys!=='author,file,install,kind,licence,name,sha256,size,status,version') fail('Invalid engine catalogue entry.');
   if(typeof row.file!=='string' || !/^[a-z0-9]{1,8}\.dse$/.test(row.file) || engineName(row.file)+'.dse'!==row.file || files.has(row.file)) fail('Invalid or repeated catalogue filename.');
-  if(!Number.isInteger(row.size) || row.size<64 || row.size>CRE3USB.policy.max_bytes || !Number.isInteger(row.kind) || row.kind<1 || row.kind>127 || typeof row.sha256!=='string' || !/^[0-9a-f]{64}$/.test(row.sha256) || typeof row.version!=='string' || !/^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/.test(row.version)) fail('Invalid catalogue identity.');
+  if(!Number.isInteger(row.size) || row.size<64 || row.size>CRE3USB.policy.file_max_bytes || !Number.isInteger(row.kind) || row.kind<1 || row.kind>127 || typeof row.sha256!=='string' || !/^[0-9a-f]{64}$/.test(row.sha256) || typeof row.version!=='string' || !/^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/.test(row.version)) fail('Invalid catalogue identity.');
+  // A file above the USB staging limit is listed as a card install, not refused: it must not invalidate the other rows.
+  const install=row.size>CRE3USB.policy.usb_max_bytes?'card':'usb';
+  if(row.install!==undefined && row.install!==install) fail('Invalid catalogue install route.');
+  // Listed only once card_install_listed is set. Then, on firmware with the chunked USB writer, the row is a USB
+  // install (showEngines decides by the connected build), elsewhere a card install.
+  if(install==='card' && CRE3USB.policy.card_install_listed!==true) fail('Card-only engines are not listed yet.');
+  row.install=install;
   if(!text(row.name,64) || !text(row.author,64) || !text(row.licence,32) || !/^[A-Za-z0-9][A-Za-z0-9.+-]*$/.test(row.licence) || !['official','community'].includes(row.status)) fail('Invalid catalogue description.');
   if(names.has(row.name.toLowerCase()) || kinds.has(row.kind)) fail('Repeated catalogue name or kind.');
   names.add(row.name.toLowerCase());files.add(row.file);kinds.add(row.kind);
  }
  return value.engines;
 }
-async function checkAsset(blob,entry,appBuild) {
- const asset=checkEngine(blob,appBuild), digest=await sha256(blob);
+// Engine files above the USB staging area go in chunks of CHUNK bytes (10 15 / 16) on firmware from
+// usb_chunked_min_app_build; other firmware installs them from the card only.
+const CHUNK = 15104;
+const chunkedBuild = appBuild => Number.isInteger(CRE3USB.policy.usb_chunked_min_app_build) && Number.isInteger(appBuild) && appBuild >= CRE3USB.policy.usb_chunked_min_app_build;
+const cardOnlyText = (size,file) => `The engine file is ${size} bytes, above the USB limit of ${CRE3USB.policy.usb_max_bytes} of this firmware. Copy ${file} to the engines folder of the card with a card reader` +
+ (Number.isInteger(CRE3USB.policy.usb_chunked_min_app_build) ? `, or install firmware build ${CRE3USB.policy.usb_chunked_min_app_build} or newer, which takes it over USB.` : '.');
+async function checkAsset(blob,entry,appBuild,large=false) {
+ const asset=checkEngine(blob,appBuild,large), digest=await sha256(blob);
  if(entry && asset.format!=='CRE3') fail('Catalogue engines must use CRE3.');
  if(entry && (blob.length!==entry.size || digest!==entry.sha256 || asset.kind!==entry.kind || asset.version!==entry.version)) fail('Engine download does not match its catalogue identity. Nothing written.');
  return {...asset,sha256:digest};
@@ -873,14 +909,20 @@ function version(b) {
  return (b & 0xFF000000) >>> 0 === 0x80000000 ? [b >>> 16 & 255, b >>> 8 & 255, b & 255] : null;
 }
 const versionText = b => { const v = version(b); return v ? v.join('.') : 'unknown version'; };
-function checkEngine(b, appBuild = CRE3USB.policy.minimum_app_build) {
- if (!(b instanceof Uint8Array) || b.length < 35 || b.length > ML.MOD_MAX) fail('Engine file has an invalid size.');
+function checkEngine(b, appBuild = CRE3USB.policy.minimum_app_build, large = false) {
+ if (!(b instanceof Uint8Array) || b.length < 35 || b.length > (large ? CRE3USB.policy.file_max_bytes : ML.MOD_MAX)) fail('Engine file has an invalid size.');
  const d = new DataView(b.buffer, b.byteOffset, b.byteLength), u = o => d.getUint32(o, true);
  const production = appBuild >= CRE3USB.policy.minimum_app_build;
  const cre3Firmware=appBuild>=(CRE3USB.policy.cre2_refused_from_app_build || CRE3USB.policy.minimum_app_build);
  if (u(0) === 0x33455243) {
   if (!production) fail(`CRE3 engine files require firmware ${CRE3USB.policy.release_version} or newer.`);
   const asset=CRE3USB.check(b);
+  if(b[46]>32 && !(appBuild>=CRE3USB.policy.sound_slots_over_32_from_app_build)) fail(`CRE3 check 7: ${b[46]} sound slots need firmware build ${CRE3USB.policy.sound_slots_over_32_from_app_build || 'a later release'} or newer; firmware ${CRE3USB.policy.release_version} takes at most 32.`);
+  if(b[6]>=2 && !(appBuild>=CRE3USB.policy.format_minor_2_from_app_build)) fail(`CRE3 check 1: format minor 2 needs firmware build ${CRE3USB.policy.format_minor_2_from_app_build || 'a later release'} or newer; firmware ${CRE3USB.policy.release_version} refuses it and plays samples.`);
+  const kinds=Array.from({length:b[26]},(_,i)=>b[64+8*b[25]+8*i]),tools=kinds.includes(0x17);
+  const fm3=u(20)===0x302 || kinds.some(k=>k===0x07 || (k&15)>7);
+  if(fm3 && !(appBuild>=CRE3USB.policy.fm3_from_app_build)) fail(`CRE3 check 3: FM shaped sounds (queue ABI 0x302, the sound descriptor and set records) need firmware build ${CRE3USB.policy.fm3_from_app_build || 'a later release'} or newer; firmware ${CRE3USB.policy.release_version} refuses it and plays samples.`);
+  if(tools && !(appBuild>=CRE3USB.policy.step_tools_from_app_build)) fail(`CRE3 check 17: step tool records need firmware build ${CRE3USB.policy.step_tools_from_app_build || 'a later release'} or newer; firmware ${CRE3USB.policy.release_version} refuses them.`);
   if(asset.uiCapabilities && appBuild<(CRE3USB.policy.ui_minimum_app_build || CRE3USB.policy.minimum_app_build)) fail('This engine requires newer firmware for its controls.');
   return {...asset,version:versionText(asset.build)};
  }
@@ -969,6 +1011,7 @@ async function scan(card, nonce) {
 }
 async function put(card, blob, appBuild, options={}) {
  const name=engineName(options.file || 'fm.dse');
+ if(blob.length>CRE3USB.policy.usb_max_bytes) return putChunked(card, blob, appBuild, name, options);
  const asset=await checkAsset(blob,options.entry,appBuild);
  return card.run({op:'engine-write',what:`Put ${name}.dse on card`,name,size:asset.size,crc:asset.crc},async()=>{
   await card.must(enc.engineBegin(blob,name),'Put engine on card');
@@ -991,6 +1034,55 @@ async function put(card, blob, appBuild, options={}) {
   await card.must(ML.enc.end(),'End'); return asset;
  });
 }
+async function readBack(card, part, at) {
+ for(let off=0;off<part.length;off+=32) {
+  const addr=0x400+off; card.link.send(enc.dump(addr));
+  const back=await card.reply(r=>{
+   if(r.length!==77 || !ML.PRE.every((x,i)=>r[i]===x) || r[6]!==0x7D || r[76]!==0xF7 || ML.g7(r.subarray(7,12))!==addr || Array.from(r.subarray(12,76)).some(x=>x>15)) return null;
+   return Uint8Array.from({length:32},(_,i)=>r[12+2*i]*16+r[13+2*i]);
+  },card.o.replyMs);
+  if(!back || part.subarray(off,off+32).some((x,i)=>x!==back[i])) throw new ML.CardError('unknown',`Engine transfer did not read back correctly (chunk at ${at}).`);
+ }
+}
+// 10 15: each chunk staged, read back, handed over (10 16, the last one with the commit 03); the unit checks it, appends it
+// to name.dst and reads it back, and reads name.dst whole before the renames (cardwrite.c CW_BIG). The gate is the
+// connected application build alone; a session left by an earlier host (staging or done) is ended first, so its
+// staged bytes are never handed over. card.run ends this one after a definite refusal or failure.
+async function putChunked(card, blob, appBuild, name, options) {
+ if(!chunkedBuild(appBuild)) fail(cardOnlyText(blob.length,name+'.dse'));
+ const asset=await checkAsset(blob,options.entry,appBuild,true);
+ const first=64+8*blob[26];   // the unit checks the header and the control records in the first chunk
+ if(Math.min(CHUNK,blob.length)<first) fail(`The first chunk must hold the header and control records (${first} bytes).`);
+ return card.run({op:'engine-write',what:`Put ${name}.dse on card`,name,size:asset.size,crc:asset.crc,chunked:true},async()=>{
+  const left=await card.req(ML.enc.status(),'Card status');
+  if(left.state===1 || left.state===3) await card.must(ML.enc.end(),'End');
+  await card.must(enc.engineBegin(blob,name,0x15),'Put engine on card');
+  for(let base=0;base<blob.length;base+=CHUNK) {
+   const part=blob.subarray(base,base+CHUNK);
+   for(let off=0;off<part.length;off+=ML.PIECE) {
+    const piece=part.subarray(off,off+ML.PIECE), st=await card.must(ML.enc.piece(base+off,piece),'Send engine');
+    if(st.state!==1 || st.got!==base+off+piece.length) throw new ML.CardError('unknown','The engine transfer offset changed.');
+    card.ev('progress',{done:base+off+piece.length,size:blob.length});
+   }
+   await readBack(card, part, base);
+   if(base+part.length===blob.length) break;
+   await card.must(enc.chunk(),'Save engine chunk');
+   const t0=Date.now();
+   for(;;) {
+    const st=await card.req(ML.enc.status(),'Save engine chunk');
+    if(st.state===1 && st.got===base+part.length) break;
+    if(st.state===3) throw new ML.CardError('failed',`Save engine chunk failed. ${ML.RESULT[st.result] || st.result}${st.fr?` (FatFs code ${st.fr})`:''} The old ${name}.dse is unchanged.`,st);
+    if(st.state!==2) throw new ML.CardError('unknown','The engine transfer state changed.',st);
+    if(Date.now()-t0>=card.o.jobMs) throw new ML.CardError('running','Save engine chunk: the job still runs. Stop playback, then select Check status.',st);
+    await new Promise(r=>setTimeout(r,card.o.pollMs));
+   }
+  }
+  await card.must(ML.enc.commit(),'Save engine'); await card.wait('Save engine',1);
+  await card.must(enc.engineVerify(name),'Verify engine'); const st=await card.wait('Verify engine',4);
+  if(st.size!==asset.size || st.info!==asset.crc) throw new ML.CardError('unknown','Engine on the card differs from the intended file.');
+  await card.must(ML.enc.end(),'End'); return asset;
+ });
+}
 async function remove(card,file='fm.dse') {
  const name=engineName(file);
  return card.run({op:'engine-delete',what:`Remove ${name}.dse from card`,name},async()=>{
@@ -1003,7 +1095,7 @@ async function pointer(card,row,fm,snapshot) {
   await card.must(enc.pointer(row.selector,fm),'Save pack instrument'); await card.wait('Save pack instrument',1); await card.must(ML.enc.end(),'End');
  });
 }
-return {enc,engineName,sha256,catalogue,checkAsset,version,versionText,checkEngine,frame,decodeRow,validateSnapshot,writable,engineState,scan,put,remove,pointer};
+return {enc,engineName,sha256,catalogue,checkAsset,version,versionText,checkEngine,frame,decodeRow,validateSnapshot,writable,engineState,scan,put,remove,pointer,CHUNK,chunkedBuild,cardOnlyText};
 })();
 /* LLCORE END */
 
@@ -1026,7 +1118,7 @@ function line(el, s, cls) { const d = document.createElement('div'); d.textConte
 function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
 
 let snapshot=null, selectedPack=null, appBuild=null, scanNonce=crypto.getRandomValues(new Uint16Array(1))[0] & 0x3FFF;
-let catalogueEntries=[], cataloguePromise=null;
+let catalogueEntries=[], cataloguePromise=null, catalogueBuild=null, catalogueGen=0;   // catalogueBuild: the unit build the catalogue was last checked for (null: no unit)
 const engineFiles=new Map();
 function refreshLoader() {
  const ready=!!(session && session.link && !session.link.err && supported && !running && !connecting && !ctx.pending);
@@ -1038,34 +1130,75 @@ function refreshLoader() {
  for(const b of document.querySelectorAll('button[data-loader-write]')) b.disabled=!ready || ctx.needsScan || !snapshot || !!snapshot.flags || b.dataset.valid!=='1';
  $('engine-file').disabled=running;
 }
+function cardMatches(item,row) {
+ return !!item && !!row && !item.error && row.compatible===1 && row.size===item.entry.size && row.kind===item.cardKind && row.crc===item.cardCrc;
+}
+function reviewedOnCard(file) {
+ const item=engineFiles.get(file);
+ return !!item && (!item.cardOnly || cardMatches(item,snapshot?.rows.find(r=>r.type===2 && r.file.toLowerCase()===file)));
+}
 function availableEngine(file) {
  const row=snapshot?.rows.find(r=>r.type===2 && r.file.toLowerCase()===file);
  return !!row && row.compatible===1 && row.kind>=1 && row.kind<=127 && (appBuild<CRE3USB.policy.minimum_app_build || row.engineFormat==='CRE3');
 }
+// Interactive requests use a 30-second UI deadline, not a measured network limit.
+const catalogueFetchMs=30000;
+async function catalogueBytes(url) {
+ try {
+  const response=await fetch(url,{cache:'no-cache',signal:AbortSignal.timeout(catalogueFetchMs)});
+  if(!response.ok) throw new Error(`HTTP ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
+ } catch(e) {throw new ML.CardError('fetch',`Cannot get ${url==='engines/index.json'?'the engine catalogue':url} (${e.message}).`);}
+}
 async function loadCatalogue() {
- if(!cataloguePromise) cataloguePromise=(async()=>{
-  const response=await fetch('engines/index.json',{cache:'no-cache'});
-  if(!response.ok) throw new ML.CardError('fetch','Cannot get the engine catalogue.');
-  catalogueEntries=LL.catalogue(await response.json());
-  await Promise.all(catalogueEntries.map(async entry=>{
-   if(engineFiles.get(entry.file)?.origin==='local') return;
-   const item={entry,origin:'catalogue'};engineFiles.set(entry.file,item);
+ if(cataloguePromise && catalogueBuild!==appBuild) cataloguePromise=null;   // a unit connected or left: no refusal made for another build is kept
+ if(!cataloguePromise) { const gen=++catalogueGen;   // only the run of the current generation writes the map, the entries and the promise
+ cataloguePromise=(async()=>{
+  const build=catalogueBuild=appBuild;
+  const entries=LL.catalogue(JSON.parse(new TextDecoder().decode(await catalogueBytes('engines/index.json'))));
+  if(gen!==catalogueGen) return;
+  catalogueEntries=entries;
+  const files=new Set(entries.map(entry=>entry.file));
+  for(const [file,item] of engineFiles) if(item.origin==='catalogue' && !files.has(file)) engineFiles.delete(file);
+  await Promise.all(entries.map(async entry=>{
+   const previous=engineFiles.get(entry.file);
+   if(previous?.origin==='local') return;
+   // Keep checked assets and terminal refusals pinned, but only for the build they were checked for (no unit: the released minimum).
+   if(previous && !previous.retryable && previous.build===build && (previous.asset || previous.error || previous.assetError)) return;   // finished ones only: a run still under way is replaced
+   if(gen!==catalogueGen) return;
+   const item={entry,origin:'catalogue',build};engineFiles.set(entry.file,item);
+   if(entry.install==='card') { // over the USB limit: fetched and pinned here, never written over USB
+    item.cardOnly=true;
+    try {
+     const r=await fetch('engines/'+entry.file,{cache:'no-cache'});
+     if(!r.ok) throw new ML.CardError('fetch',`Cannot get ${entry.file} (HTTP ${r.status}).`);
+     const blob=new Uint8Array(await r.arrayBuffer());
+     if(blob.length!==entry.size || await LL.sha256(blob)!==entry.sha256) throw new ML.CardError('fetch',`${entry.file} does not match its catalogue identity.`);
+     item.cardCrc=ML.crc32(blob);item.cardKind=entry.kind; // whole-file CRC, as the card scan row reports it
+     item.blob=blob; // for firmware with chunked installs; the card-only row needs only size and hash
+     try {item.asset=await LL.checkAsset(blob,entry,build ?? CRE3USB.policy.minimum_app_build,true);} catch(e) {item.assetError=e.message;}
+    } catch(e) {item.error=e.message;}
+    return;
+   }
    try {
-    const r=await fetch('engines/'+entry.file,{cache:'no-cache'});
-    if(!r.ok) throw new ML.CardError('fetch',`Cannot get ${entry.file} (HTTP ${r.status}).`);
-    item.blob=new Uint8Array(await r.arrayBuffer());item.asset=await LL.checkAsset(item.blob,entry,appBuild ?? CRE3USB.policy.minimum_app_build);
-   } catch(e) {item.error=e.message;item.blob=null;}
+    item.blob=await catalogueBytes('engines/'+entry.file);
+    item.asset=await LL.checkAsset(item.blob,entry,build ?? CRE3USB.policy.minimum_app_build);
+   } catch(e) {item.error=e.message;item.retryable=e.kind==='fetch';item.blob=null;}
   }));
- })().catch(e=>{cataloguePromise=null;log(e.message,'warn');});
+  if(gen===catalogueGen && entries.some(entry=>engineFiles.get(entry.file)?.retryable)) cataloguePromise=null;
+ })().catch(e=>{if(e.kind==='fetch' && gen===catalogueGen)cataloguePromise=null;log(e.message,'warn');});
+ }
  await cataloguePromise;
 }
 async function takeEngineFile(file) {
  if(!file || running) return;
  try {
   if(!/\.dse$/i.test(file.name)) throw new ML.CardError('invalid','Choose a .dse engine file.');
-  if(file.size<64 || file.size>CRE3USB.policy.max_bytes) throw new ML.CardError('invalid','The engine file is outside the USB size limit.');
+  const large=file.size>CRE3USB.policy.usb_max_bytes && file.size<=CRE3USB.policy.file_max_bytes;
+  if(large && !LL.chunkedBuild(appBuild)) throw new ML.CardError('invalid',`The engine file is ${file.size} bytes, above the USB limit of ${CRE3USB.policy.usb_max_bytes}. It installs from the card only: copy it to the engines folder with a card reader.`+(appBuild===undefined || appBuild===null?' Firmware with chunked installs takes it over USB: connect the unit first.':''));
+  if(file.size<64 || file.size>(large?CRE3USB.policy.file_max_bytes:CRE3USB.policy.usb_max_bytes)) throw new ML.CardError('invalid','The engine file is outside the USB size limit.');
   const name=LL.engineName(file.name)+'.dse',blob=new Uint8Array(await file.arrayBuffer());
-  const asset=await LL.checkAsset(blob,null,appBuild ?? CRE3USB.policy.minimum_app_build);
+  const asset=await LL.checkAsset(blob,null,appBuild ?? CRE3USB.policy.minimum_app_build,large);
   if(asset.format!=='CRE3') throw new ML.CardError('invalid','Local engine files must use CRE3.');
   const entry={file:name,name:name,sha256:asset.sha256,size:blob.length,kind:asset.kind,version:asset.version,author:'Not supplied',licence:'Not supplied',status:'not reviewed'};
   engineFiles.set(name,{entry,asset,blob,origin:'local'});
@@ -1087,6 +1220,16 @@ function cfgText(r) {
  }
  return own+(r.own===2?`: ${r.pointer.toLowerCase()}.dse`:'');
 }
+// The engine a pack loads, short enough for its grid button; cfgText keeps the full story for the details.
+function cfgShort(r) {
+ if(!snapshot || snapshot.flags || (r.flags & 2)) return 'Unknown';
+ const eff=r.effective===2?`${r.effectiveName.toLowerCase()}.dse`:r.effective===1||r.effective===0?'Samples':'Unknown';
+ if(r.flags & 8) return `${eff} (previous)`;
+ if(r.own===0) return r.effective===2?`${eff} (default)`:'None';
+ if(r.own===1) return 'None';
+ if(r.own===2) return `${r.pointer.toLowerCase()}.dse`;
+ return r.own===3?'Invalid engine.cfg':r.own===4?'Unreadable engine.cfg':'Unknown';
+}
 function choosePack(r) {
  selectedPack=r;
  for(const b of $('packs').children) b.setAttribute('aria-pressed',String(Number(b.dataset.selector)===r.selector));
@@ -1105,6 +1248,7 @@ function showPacks() {
   const r=rows.find(r=>r.type===1 && r.pad===pad), b=el('button');
   b.appendChild(el('strong',String(pad)));
   b.appendChild(el('div',r && r.name?r.name:'Unknown'));
+  if(r) b.appendChild(el('div',cfgShort(r),'pack-engine'));
   if(r && (r.flags & 4)) b.appendChild(el('div','Short alias'));
   if(r && !LL.writable(r,snapshot)) b.appendChild(el('div','Unknown'));
   b.disabled=!LL.writable(r,snapshot); b.dataset.selector=r?String(r.selector):''; b.setAttribute('aria-pressed','false');
@@ -1131,7 +1275,12 @@ function showEngines() {
  for(const [file,item] of engineFiles) {
   const entry=item.entry,row=snapshot?.rows.find(r=>r.type===2 && r.file.toLowerCase()===file),t=el('div',null,'row');
   t.appendChild(el('strong',entry.name));line(t,`${file} · ${entry.version} · ${entry.author} · ${entry.licence} · ${entry.status}`);
-  if(item.error || !item.asset) {line(t,item.error || 'Engine unavailable.','warn');box.appendChild(t);continue;}
+  if(item.cardOnly && !LL.chunkedBuild(appBuild)) {line(t,`Card install only: ${entry.size} bytes, above the USB limit of ${CRE3USB.policy.usb_max_bytes}. Copy ${file} to the engines folder of the card with a card reader.`+(Number.isInteger(CRE3USB.policy.usb_chunked_min_app_build)?` Firmware build ${CRE3USB.policy.usb_chunked_min_app_build} or newer installs it over USB.`:''),'warn');
+   if(item.error) line(t,item.error,'warn');
+   else {const a=el('a','Download '+file);a.href='engines/'+file;a.download=file;t.appendChild(a);}
+   if(row) { const same=cardMatches(item,row);line(t,same?'On the card · matches the catalogue file.':'A file with this name is on the card, but it differs from the catalogue file (size, kind or CRC).',same?undefined:'warn'); }
+   box.appendChild(t);continue;}
+  if(item.error || !item.asset) {line(t,item.error || item.assetError || 'Engine unavailable.','warn');box.appendChild(t);continue;}
   const state=(!snapshot || snapshot.flags)?{text:'Scan the card before writing.',action:'Put on card'}:LL.engineState(row,item.asset);line(t,state.text);
   if(item.origin==='local') line(t,'Not reviewed. This file contains DSP code.','warn');
   const b=el('button',state.action,'small');b.dataset.loaderWrite='1';b.dataset.valid='1';b.dataset.engineFile=file;
@@ -1169,7 +1318,7 @@ $('set-engine').onclick=async()=>{
  const r=selectedPack, chosen=document.querySelector('input[name="instrument"]:checked');
  if(!chosen || !LL.writable(r,snapshot)) return;
  const name=chosen.value==='samples'?null:LL.engineName(chosen.value); if(name && !availableEngine(chosen.value)) return;
- if(name && !engineFiles.has(chosen.value) && !window.confirm('This card engine is not reviewed by this catalogue. It contains DSP code. Select it for this pack?')) return;
+ if(name && !reviewedOnCard(chosen.value) && !window.confirm('This card engine is not reviewed by this catalogue. It contains DSP code. Select it for this pack?')) return;
  if(r.type===3 && !window.confirm('Change the default instrument? This also changes every pack without its own engine.cfg.')) return;
  const result=await act('Save pack instrument',c=>LL.pointer(c,r,name,snapshot));
  if(result.ok) {await scan();status('Choice saved. Reload the pack on the unit to apply it.','ok');}
@@ -1357,9 +1506,7 @@ function stagedColours() {
 function showModules() {
  const grid=$('module-grid'); grid.replaceChildren();
  const colours=stagedColours();
- const labels=['Visualizers','Other','Games',''];
  for(let row=0;row<4;row++) {
-  if(labels[row]) grid.appendChild(el('h3',labels[row]));
   const box=el('div',null,'module-row');
   for(let n=row*8+1;n<=row*8+8;n++) {
    const a=assignments.get(n), b=el('button',`${n} · ${a?a.module:'Empty'}`);

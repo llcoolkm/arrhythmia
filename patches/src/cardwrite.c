@@ -95,6 +95,20 @@
  *                                the same NAME settles it.
  *   10 0F n0..n7                 verify 1:/ENGINES/NAME.DSE: size and CRC-32 in the status (job 4; its recovery
  *                                runs first, so it can rename or delete NAME.DST / NAME.DSO: not read-only)
+ * CW_BIG only (production builds): an engine file larger than the staging area, staged and written in chunks.
+ *   10 15 n0..n7 s2 s1 s0 c4..c0 begin as 0E, size 35..CW_BIG_MAX (the CRE3 grammar bound). Pieces 02 carry the
+ *                                whole-file offset; at most CW_CAP bytes are staged at once (the top CW_XS bytes of
+ *                                ITCM hold the running CRC and the CRE3 scan state across chunks)
+ *   10 16                        the staged chunk: its bytes go into the running CRC and the incremental CRE3 check
+ *                                (refused: W_MODULE), then a job appends it to NAME.DST (the first chunk runs
+ *                                recovery and creates NAME.DST) and reads it back; then staging again (state 1, got =
+ *                                bytes on the card) for the next chunk
+ *   10 03                        the last chunk as 16, then the whole-file CRC (W_CRC) and the end of the check
+ *                                (W_MODULE); the job appends and reads back the chunk, reads NAME.DST whole and checks
+ *                                its CRC-32 against the announced one (W_VERIFY), then the renames as 0E.
+ *                                A refusal after the first chunk runs a job that removes NAME.DST (result = the
+ *                                refusal); one in the first chunk ends the session (nothing on the card yet). An
+ *                                abandoned session leaves NAME.DST, never NAME.DSE: the next job of NAME removes it.
  * Every sub except 06 replies F0 00 20 29 00 60 10 <sub> <answer> <state> <job> <result> <fr> <got 3x7> <size 3x7>
  * <info 5x7> <count> F7 (26 bytes). answer = W_OK if the request was taken, else a W_* code (nothing changed).
  * state 0 no session, 1 staging, 2 job queued or running, 3 job done; job 1 write, 2 delete, 3 list, 4 verify;
@@ -144,8 +158,17 @@
 #define CF_ENG          3u              /* struct cw cfg: an engine file 1:/ENGINES/NAME.DSE (10 0E, 10 0F) */
 #define CW_CRE2         0x32455243u     /* "CRE2" file magic */
 #define CW_EWORDS       0x2000u         /* most body words: P:0x2000..0x3FFF (carddsp.c CD_PTOP - CD_BASE) */
+#define CW_BIG          (ENGINE_ABI3 && ABI3_PRODUCTION_RC)     /* chunked engine files (10 15, 10 16) */
 #else
 #define CW_PATH         24u
+#endif
+#ifndef CW_BIG
+#define CW_BIG          0
+#endif
+#if CW_BIG
+#define CW_BIG_MAX      28672u          /* 4096 + 3 x 8192: the CRE3 grammar bound (cre3.h cre3_header) */
+#define CW_XS           256u            /* top of ITCM: struct cwx, alive across the chunks of one session */
+#define CW_CAP          (MOD_MAX - CW_XS)   /* bytes staged at once */
 #endif
 #define CW_ROUNDS       8u              /* recovery rounds per job (more helpers: W_RECOVER; the next job goes on) */
 typedef uint32_t (*f_path_fn)(const char *path);
@@ -165,6 +188,9 @@ enum { S_SCAN, S_SCAN_READ, S_REC, S_REC_T, S_REC_M, S_REC_O, S_REC_ACT_T, S_REC
        S_D_UNLINK, S_Y_OPEN, S_Y_READ, S_Y_DONE, S_L_OPEN, S_L_READ, S_FLUSH, S_END
 #if CW_CFG
        , S_P_OPEN, S_P_READ             /* a pack pointer: find the pack's folder */
+#endif
+#if CW_BIG
+       , S_X_NEXT                       /* chunks: a chunk is on the card, staging again (cw_main) */
 #endif
 };
 enum { IO_WRITE, IO_CMP, IO_CRC };      /* cw_io */
@@ -199,6 +225,15 @@ struct cw {
         struct {
             uint8_t buf_[PIECE];
             char fold[24];              /* a pointer job's folder: "1:/ENGINES" or "1:/Rhythm/<8.3 folder name>" */
+#if CW_BIG
+            uint32_t base, total;       /* a 10 15 session (total not 0; cw_open clears both): file offset of the
+                                           byte at MOD_BASE, the announced size (size is the chunk's end in a job).
+                                           They share bytes with ent[20]: a list job writes non-zero there, but
+                                           total is read only in staging (02 / 16 / 03) and in a write job's steps,
+                                           which a list session never reaches, and every new session (cw_open)
+                                           clears them. No room to move them out: struct cw fills MOD_RAM
+                                           (a list session test pins it) */
+#endif
         } c;
 #endif
     } u;
@@ -206,8 +241,24 @@ struct cw {
     uint8_t eng;                        /* the session's file is ENGINE.DSE: no content check at commit */
 #endif
 };
+/* Measured (usb-large review, emu-union.log): with CW_BIG struct cw is 768 of the 768 bytes of MOD_BASE - MOD_RAM. Moving
+   base and total out of the union u.c makes this assert fail (776 <= 768 false), which is why they share bytes with
+   ent[20]. A new field, or a larger one, in struct cw needs room found first; the assert is the only guard. */
 _Static_assert(sizeof(struct cw) <= MOD_BASE - MOD_RAM, "writer data must fit MOD_RAM");
 #define CW          ((volatile struct cw *)MOD_RAM)
+#if CW_BIG
+/* A chunked session's state that outlives a chunk, above the staged bytes (MOD_BASE + CW_CAP .. ITCM_END): set at
+ * 10 15, used by 10 16 and 10 03 only (in the SysEx handler, the job never touches it). */
+struct cwx {
+    struct cre3_scan_file scan;         /* the CRE3 file predicate, fed chunk by chunk */
+    uint32_t crc;                       /* running CRC-32 of the staged chunks */
+};
+_Static_assert(sizeof(struct cwx) <= CW_XS, "chunk state must fit above the staged chunk");
+#define CWX         ((struct cwx *)(MOD_BASE + CW_CAP))
+#define CW_AT(w)    ((w)->u.c.base)    /* file offset of the byte at MOD_BASE (0 unless chunked) */
+#else
+#define CW_AT(w)    0u
+#endif
 #if CARD_DSP_WRITER
 #define CW_ENG(w)   ((w)->eng)
 static void cd_status(void);            /* carddsp.c: cmd 10 0B */
@@ -387,6 +438,41 @@ static uint32_t cw_cre2(uint32_t size)
            && h[4] == CW_BASE_ID && h[5] && h[5] <= 15 && !h[7]
            && ~crc_add(0xFFFFFFFFu, (const volatile uint8_t *)MOD_BASE + 32, 3 * words) == h[2];
 }
+
+#if CW_BIG
+/* 10 16 (last 0) and 10 03 (last 1) of a chunked session: the staged chunk (file bytes base..got) into the running
+ * CRC and the CRE3 scan (the predicate and platform of cw_cre2), then its job; at the end W_CRC before W_MODULE, as
+ * 10 03 of 0E. Caller holds the suspension and has checked the state and the sizes. A refusal in the first chunk
+ * ends the session (the card is untouched); a later one runs a job whose recovery removes NAME.DST, with the refusal
+ * as its result. Returns the answer. */
+static uint32_t cw_chunk(struct state *s, uint32_t last)
+{
+    volatile struct cw *w = CW;
+    struct cwx *x = CWX;
+    const uint8_t *b = (const uint8_t *)MOD_BASE;
+    const struct cre3_platform p = {CRBC3_PLATFORM_ID, 32, CRE3_PRODUCTION_WINDOWS, CRBC3_SHIM_CRC, 1, 1};
+    uint32_t base = w->u.c.base, n = w->got - base, r = W_OK;
+    x->crc = crc_add(x->crc, b, n);
+    if (!base)
+        cre3_scan_first(&x->scan, b, n, w->size, &p);
+    cre3_scan_piece(&x->scan, b, base, n);
+    if (x->scan.check || (last && cre3_scan_finish(&x->scan, &p)))
+        r = W_MODULE;
+    if (last && ~x->crc != w->crc)
+        r = W_CRC;
+    if (r != W_OK && !base) {
+        s->ld_phase = LD_IDLE;
+        return r;
+    }
+    w->result = r == W_OK ? W_NONE : (uint8_t)r;
+    w->post = r != W_OK;                /* a refusal: recovery only (NAME.DST removed), then the end */
+    w->size = w->got;                   /* the job ends at the chunk's end (S_V_READ puts total back) */
+    w->off = base;
+    w->step = base && r == W_OK ? S_W_DATA : S_SCAN;
+    s->ld_phase = LD_JOB;
+    return r;
+}
+#endif
 
 /* The job's folder at d: the pointer's (fold) or "1:/MODULES"; returns its length. */
 static uint32_t cw_dir(volatile char *d)
@@ -572,13 +658,26 @@ static void cw_sysex(struct state *s, const uint8_t *m, uint32_t len)
             answer = W_STATE;
         else if (off != w->got || n > w->size - off)
             answer = W_OFFSET;
+#if CW_BIG
+        else if (w->u.c.total && off - w->u.c.base + n > CW_CAP)
+            answer = W_OFFSET;              /* past the chunk: 10 16 first */
+#endif
         else {
-            volatile uint8_t *dst = (volatile uint8_t *)(MOD_BASE + off);
+            volatile uint8_t *dst = (volatile uint8_t *)(MOD_BASE + off - CW_AT(w));
             for (uint32_t i = 0; i < n; i++)
                 dst[i] = (uint8_t)(((m[11 + 2 * i] & 0x0F) << 4) | (m[12 + 2 * i] & 0x0F));
             w->got = off + n;
             answer = W_OK;
         }
+#if CW_BIG
+    } else if ((sub == 0x16 || sub == 0x03) && len == 9 && st == CW_STAGE && w->u.c.total) {
+        if (sub == 0x16 ? w->got == w->u.c.base || w->got >= w->size : w->got != w->size)
+            answer = W_SIZE;                /* 16: an empty chunk, or the last one (03's); 03: not all bytes yet */
+        else
+            answer = cw_chunk(s, sub == 0x03);
+    } else if (sub == 0x16 && len == 9) {
+        answer = W_STATE;                   /* 10 16 outside a chunked session */
+#endif
     } else if (sub == 0x03 && len == 9) {
         const volatile struct mod_hdr *h = (const volatile struct mod_hdr *)MOD_BASE;
         if (st != CW_STAGE)
@@ -667,18 +766,32 @@ static void cw_sysex(struct state *s, const uint8_t *m, uint32_t len)
                 w->step = S_P_OPEN;
             }
         }
+#if CW_BIG
+    } else if ((sub == 0x0E || sub == 0x15) && len == 25) {    /* 10 15: chunked (CW_BIG) */
+#else
     } else if (sub == 0x0E && len == 25) {  /* 10 0E n0..n7 s2 s1 s0 c4..c0: begin 1:/ENGINES/NAME.DSE; pieces 02 */
+#endif
         uint32_t size = (uint32_t)m[16] << 14 | (uint32_t)m[17] << 7 | m[18];
         uint32_t crc = (uint32_t)m[19] << 28 | (uint32_t)m[20] << 21 | (uint32_t)m[21] << 14 | (uint32_t)m[22] << 7
                        | m[23];
         if (!cw_ename(m + 8, nm))
             answer = W_NAME;
+#if CW_BIG
+        else if (size < 35 || size > (sub == 0x15 ? CW_BIG_MAX : MOD_MAX))
+#else
         else if (size < 35 || size > MOD_MAX)
+#endif
             answer = W_SIZE;
         else if ((answer = cw_open(s, LD_STAGE, J_WRITE)) == W_OK) {
             cw_eset(nm);
             w->size = size;
             w->crc = crc;
+#if CW_BIG
+            if (sub == 0x15) {
+                w->u.c.total = size;
+                CWX->crc = 0xFFFFFFFFu;
+            }
+#endif
         }
     } else if ((sub == 0x0F || sub == 0x13) && len == 17) {  /* 10 0F n0..n7: verify 1:/ENGINES/NAME.DSE (size, CRC-32) */
         if (!cw_ename(m + 8, nm))
@@ -899,8 +1012,12 @@ static uint32_t cw_io(uint32_t kind)
     uint32_t fil = file_b(0);
     if (!fil)
         return W_BUSY;
+#if CW_BIG
+    if (kind == IO_CRC && !w->u.c.total)
+#else
     if (kind == IO_CRC)
-        cw_path(p, w->name);
+#endif
+        cw_path(p, w->name);            /* (chunks: IO_CRC reads the typed NAME.DST whole before the renames) */
     else
         cw_path_ext(p, w->name, 'T', 'M', 'P');
     uint32_t r = F_OPEN(fil, (const char *)p, kind == IO_WRITE ? FA_WR : FA_READ), res = W_OK;
@@ -916,7 +1033,7 @@ static uint32_t cw_io(uint32_t kind)
     for (uint32_t i = 0; res == W_OK && i < 2 && w->off < w->size; i++) {
         uint32_t n = w->size - w->off < PIECE ? w->size - w->off : PIECE, k = 0;
         if (kind == IO_WRITE)
-            r = F_WRITE(fil, MOD_BASE + w->off, n, &k);
+            r = F_WRITE(fil, MOD_BASE + w->off - CW_AT(w), n, &k);
         else
             r = F_READ(fil, (uint32_t)w->u.buf, n, &k);
         if (r || k != n) {
@@ -926,7 +1043,7 @@ static uint32_t cw_io(uint32_t kind)
             break;
         }
         if (kind == IO_CMP) {
-            const volatile uint8_t *src = (const volatile uint8_t *)(MOD_BASE + w->off);
+            const volatile uint8_t *src = (const volatile uint8_t *)(MOD_BASE + w->off - CW_AT(w));
             for (uint32_t j = 0; j < n; j++)
                 if (src[j] != w->u.buf[j])
                     res = W_VERIFY;
@@ -1106,6 +1223,23 @@ static void cw_step(void)
         else if (w->off >= w->size) {
             w->off = 0;
             w->step = k == S_W_DATA ? S_V_READ : k == S_V_READ ? S_C_OLD : S_Y_DONE;
+#if CW_BIG
+            if (w->u.c.total) {
+                if (k == S_W_DATA)
+                    w->off = w->u.c.base;   /* the chunk's read-back */
+                else if (k == S_V_READ && w->size < w->u.c.total) {
+                    w->u.c.base = w->size;  /* = got: the chunk is on the card and read back */
+                    w->size = w->u.c.total;
+                    w->step = S_X_NEXT;     /* staging again (cw_main) */
+                } else if (k == S_V_READ) {
+                    w->acc = 0xFFFFFFFFu;
+                    w->step = S_Y_READ;     /* the last chunk: NAME.DST read whole into the CRC (cw_io) */
+                } else if (~w->acc != w->crc)
+                    cw_fail(W_VERIFY, 0);   /* the stored file is not the announced one */
+                else
+                    w->step = S_C_OLD;
+            }
+#endif
         }
         break;
     case S_C_OLD:                           /* commit: NAME.MOD -> NAME.OLD */
@@ -1174,7 +1308,11 @@ static void cw_step(void)
         w->off = 0;
         w->got = 0;
         w->acc = 0xFFFFFFFFu;
+#if CW_BIG
+        if (k > (w->cfg == CF_ENG ? CW_BIG_MAX : MOD_MAX))
+#else
         if (k > MOD_MAX)
+#endif
             cw_fail(W_SIZE, 0);
         else
             w->step = k ? S_Y_READ : S_Y_DONE;
@@ -1304,6 +1442,10 @@ static void cw_main(struct state *s)
             w->result = W_STATE;
         s->ld_phase = LD_DONE;
     }
+#if CW_BIG
+    else if (w->step == S_X_NEXT)
+        s->ld_phase = LD_STAGE;             /* a chunk is on the card and read back: the next one */
+#endif
     RESUME_ALL();
 }
 

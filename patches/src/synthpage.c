@@ -184,16 +184,23 @@ static void pg_clr(uint32_t down)       /* route(): every Clear edge, under the 
 #if ENGINE_ABI3 && !FAR_PART && PG_NAV
 /* Visible order is engine config0, project scales1, arp2.
  * Without a loaded engine only the two global pages are offered. */
+#define F3_VIEW 3u                     /* FM 3 (fm3.c): the sound page, first of the pages of an engine with a sound descriptor */
 static uint32_t pg_engine_view(uint32_t view)
 {
+    if(view==F3_VIEW) {                         /* the FM 3 sound page: gone with the engine, then as page 0 */
+        if(f3_view_on())return view;
+        view=0;
+    }
     if(view>2)return 2;
     return view==0 && !t8_eng()?1u:view;
 }
+/* The pages in order: the sound page (FM 3 only), the engine page, the scales, the arpeggiator. Rank r of a view in that order. */
 static uint32_t pg_engine_step(uint32_t view,uint32_t down)
 {
     view=pg_engine_view(view);
-    uint32_t first=t8_eng()?0u:1u;
-    return down?(view<2?view+1:view):(view>first?view-1:view);
+    uint32_t f3=f3_view_on(),rank=view==F3_VIEW?0u:view+f3,first=t8_eng()?0u:1u+f3,last=2u+f3;
+    rank=down?(rank<last?rank+1:rank):(rank>first?rank-1:rank);
+    return f3 && rank==0?F3_VIEW:rank-f3;
 }
 #endif
 
@@ -250,6 +257,9 @@ static uint32_t pg_edit_cb(volatile uint8_t *b, uint32_t arg)
         /* The normalized source is reserved before any codec/project mutation.
          * Tune has no PARAM source: the next ONSET captures its pitch. */
         if(!(arg&TM_PREPARE) && off>SF_TUNE && !abi3_stage_control(8u+off-SF_TUNE,(uint32_t)v))return TS_BUSY;
+        /* Prepared (tm_edit_staged): the producer capture is only planned here, with interrupts live; the bounded
+         * commit is pg_edit_publish's. Tune has no PARAM source and plans nothing. */
+        if((arg&TM_PREPARE) && off>SF_TUNE && !abi3_plan_control(8u+off-SF_TUNE,(uint32_t)(uint8_t)v,TM_PLAN(b)))return TS_BUSY;
 #endif
         if (st != SYN_V1)
             syn_fm_create(p);
@@ -316,7 +326,7 @@ static uint32_t pg_edit_publish(volatile uint8_t *copy,uint32_t arg)
     uint32_t op=(arg>>16)&255u,off=arg&127u;
     if(op>=PG_FMSET){
         if(off<SF_TUNE || off>SF_MF)return TS_REFUSED;
-        if(off>SF_TUNE && !abi3_stage_control(8u+off-SF_TUNE,copy[SYN_PATCH_AT+off]))return TS_BUSY;
+        if(off>SF_TUNE && !abi3_commit_control(TM_PLAN(copy)))return TS_BUSY;
         PG->acc[off-SF_TUNE]=0;
     }
     return TS_OK;
@@ -368,9 +378,13 @@ static int32_t pg_key(uint32_t pad)
 }
 
 /* A pad press on the page. Caller holds the suspension. */
-static void pg_pad(struct state *s, uint32_t pad)
+static void pg_pad(struct state *s, uint32_t pad, uint32_t vel)
 {
 #if ENGINE_ABI3 && !FAR_PART && PG_NAV
+    if(PG->view==F3_VIEW) {
+        f3_pad(s,pad,vel);
+        return;
+    }
     if(PG->view==0 && !engctl_is_fm()) {
         engctl_synth_pad(s,pad,PG->clear);
         return;
@@ -475,6 +489,10 @@ static uint32_t pg_button(struct state *s, uint32_t index, uint32_t bit)
         g->open = (uint8_t)!open;
         if (!open)
             g->opens++;
+#if ENGINE_ABI3 && !FAR_PART && PG_NAV
+        if (!open && g->opens == 1 && f3_view_on())
+            g->view = F3_VIEW;              /* the first time since the boot: the first page of an FM 3 engine, the sound page */
+#endif
 #if ENGINE_OPT
         if (!t8_eng())
 #if ENGINE_ABI3 && !FAR_PART
@@ -527,12 +545,12 @@ static uint32_t pg_button(struct state *s, uint32_t index, uint32_t bit)
 }
 
 /* Pad press for the page. Returns 1 if consumed. Caller holds the suspension. */
-static uint32_t pg_pad_press(struct state *s, uint32_t index, uint32_t bit)
+static uint32_t pg_pad_press(struct state *s, uint32_t index, uint32_t bit, uint32_t vel)
 {
     if (!pg_live(s) || !bit)
         return 0;
     s->pad_eat |= bit;                      /* its pressure and release are swallowed */
-    pg_pad(s, index);
+    pg_pad(s, index, vel);
     return 1;
 }
 
@@ -565,8 +583,12 @@ static uint32_t pg_encoder(struct state *s, uint32_t knob, uint32_t delta)
         return 0;
 #if ENGINE_ABI3 && !FAR_PART && PG_NAV
     uint32_t engine_macro=0;
+    if(PG->view==F3_VIEW) {
+        f3_encoder(s,knob,delta);
+        return 1;
+    }
     if(PG->view==0 && !engctl_is_fm()) {
-        if(knob<4) {
+        if(knob<4 || engctl_knobs8()) {         /* format minor 2: knobs 5..8 are engine knobs like 1..4 */
             engctl_synth_encoder(s,knob,delta,PG->clear);
             return 1;
         }
@@ -759,16 +781,17 @@ static void pg_sample_frame(struct state *s,uint32_t *src,uint32_t flag)
     abi3_sample_frame(s,s->leds);
 }
 /* The stock frame changed, the owned page did not (abi3_sample_changed SV_STOCK): the stock frame into s->leds with
- * pads 16..31, the only pads sv_sample_paint draws, kept from the last paint (s->leds is that paint's buffer while
+ * pads 16..31 (all 32 while a step tool pad is down), the only pads sv_sample_paint draws, kept from the last paint (s->leds is that paint's buffer while
  * the owner tag is set; btn_8 is the stock one unless the blink runs, which repaints every frame). No metadata walk,
  * no repaint of the owned pads. UI task, LED frame, under the suspension. */
 static void pg_sample_merge(struct state *s,uint32_t *src,uint32_t flag)
 {
-    const uint8_t *t=pad_leds()+48;
-    uint8_t keep[48];
-    for(uint32_t i=0;i<48;i++)keep[i]=s->leds[t[i]];
+    uint32_t n=PG->sv_in&0x20u?96u:48u;       /* a held step tool pad also owns the 16 step pads (notetap.c sv_sample_paint) */
+    const uint8_t *t=pad_leds()+96-n;
+    uint8_t keep[96];
+    for(uint32_t i=0;i<n;i++)keep[i]=s->leds[t[i]];
     pg_stock_leds(s,src,flag);
-    for(uint32_t i=0;i<48;i++)s->leds[t[i]]=keep[i];
+    for(uint32_t i=0;i<n;i++)s->leds[t[i]]=keep[i];
 }
 #endif
 
@@ -806,7 +829,9 @@ static void pg_nav_leds(struct state *s)
     for (uint32_t i = 0; i < 32; i++)
         pad_rgb(s, t, i, 0, 0, 0);
 #if ENGINE_ABI3 && !FAR_PART
-    if(view==0 && !engctl_is_fm()) {
+    if(view==F3_VIEW) {
+        f3_render_page(s);
+    } else if(view==0 && !engctl_is_fm()) {
         engctl_synth_render(s);
     } else
 #endif

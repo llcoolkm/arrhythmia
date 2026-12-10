@@ -1,12 +1,13 @@
-# Track 8 engines for developers
+# Engines for developers
 
-Applies to Arrhythmia 0.3.2 and engine ABI 3. The explicit engine config declarations below require firmware 0.3.2; FM files without declarations, 2.0.0 and 2.1.0, are format minor 0 and also load on firmware 0.3.1. The loader and the tools of 0.3.2 refuse to install any engine file on firmware below build 7400.
+Applies to Arrhythmia 0.3.3 (firmware build 7474) and engine ABI 3. The explicit engine config declarations below require firmware 0.3.2; FM files without declarations, 2.0.0 and 2.1.0, are format minor 0 and also load on firmware 0.3.1. The loader and the tools of 0.3.2 and 0.3.3 refuse to install any engine file on firmware below build 7400. Format minor 2 needs build 7448 or later; step tools and FM shaped sounds need build 7466 or later.
 
-An engine is your own program for the digital signal processor (DSP) of the unit. It renders track 8. This page is
-the contract between an engine and the firmware: the file, the checks before a load, the memory, the command queue,
-the control sources, the engine controls on the unit, the notes and the health rules.
+An engine is your own program for the digital signal processor (DSP) of the unit. Pluggable engines load on track 8:
+the engine renders that track. This page is the contract between an engine and the firmware: the file, the checks
+before a load, the memory, the command queue, the control sources, the engine controls on the unit, the notes and the
+health rules.
 
-**Two different "ABI" numbers.** Engine ABI 3 is the interface of track 8 engines on this page. The module host table
+**Two different "ABI" numbers.** Engine ABI 3 is the interface of the engines on this page. The module host table
 also has an application binary interface (ABI) version ([developers.md](developers.md#abi-3-calling-the-host)). The
 two numbers are not related.
 
@@ -92,7 +93,7 @@ All multi-byte header fields are little-endian.
 |---|---|---|---|
 | 0 | 4 | magic | 0x33455243 (the bytes `CRE3`) |
 | 4 | 2 | H, header size | 64 + 8T + 8C to 4,096, a multiple of 4 |
-| 6 | 2 | format minor | 0 or 1 ([Format version](#format-version)); 2 and above are refused |
+| 6 | 2 | format minor | 0, 1 or 2 ([Format version](#format-version)); 3 and above are refused |
 | 8 | 4 | n, body words | 389 to 8,192, the shim words included |
 | 12 | 4 | body CRC | CRC-32 of the 3n body bytes |
 | 16 | 4 | platform id | 1 for platform 1 |
@@ -100,11 +101,11 @@ All multi-byte header fields are little-endian.
 | 24 | 1 | engine class | 0 refused; 1 FM, 2 reserved, 3 subtractive, 4 wavetable, 5 drum or physical model, 6 formant; 7 to 127 for allocation; 128 to 255 experimental file values |
 | 25 | 1 | T, table descriptors | 0 to 15; 0 below ABI minor 2 |
 | 26 | 1 | C, control records | 0 to 16 ([Control records](#control-records)) |
-| 27 | 1 | engine config | 0 legacy; 0x80 explicit controls; 0x81 explicit controls with chords, FM class 1 only; 0x80 and 0x81 need format minor 1 |
+| 27 | 1 | engine config | 0 legacy; 0x80 explicit controls; 0x81 explicit controls with chords, FM class 1 only; 0x80 and 0x81 need format minor 1 or 2 |
 | 28 | 4 | engine version | information only; never a compatibility fact |
 | 32 | 4 | engine capabilities | [Engine capability bits](#engine-capability-bits); bits 24 to 31 zero |
 | 36 | 4 | host needs | [Host capability bits](#host-capability-bits); bits 24 to 31 zero |
-| 40 | 4 | wanted sources | bit s = 1: the engine wants control source s ([Source ids](#source-ids)) |
+| 40 | 4 | wanted sources | bit s = 1: the engine wants control source s ([Source ids](#source-ids)); bits 22 to 25 only at format minor 2 |
 | 44 | 1 | lanes | 1 to 8 |
 | 45 | 1 | K | 4 to 16: entries consumed per block ([Consumption](#consumption)) |
 | 46 | 1 | sound slots | 0 to 128; 0: the Sample view of track 8 stays stock, unless a control record uses it |
@@ -150,54 +151,82 @@ Firmware 0.3.2 declares the engine file format stable at format minor 1. Every h
 firmware states which minors it reads, and refuses any other at check 1. This page is the contract. The same table is
 the docstring of `tools/cre3_check.py`, which applies it.
 
+Format minor 2 has three parts, read from two firmware builds. Build 7448 and later read engine page knobs 5 to 8 and
+the knob rules of [check 23](#check-23-engine-page-knob-records). Build 7466 and later also read the step tool records
+(kind 7 on surface 1) and the rules of [check 24](#check-24-step-tool-records), and the FM sound records
+(kind 7 on surface 0, kinds 8 to 11 on surface 2, kind 12 on surface 1), engine ABI 0x302 and the rules of
+[check 25 and check 26](#check-25-and-26-fm-sound-records); see [FM shaped sounds](#fm-shaped-sounds). A minor 2 file that has a kind 7
+record needs build 7466 or later; build 7448 refuses it at check 17 (kind 7). Status: the C grammar of minor 2 is
+compiled on the host and compared with the Python checker (measured). No unit has loaded a minor 2 file yet. No
+unit has run a step tool yet. The behaviour of builds 7448 and 7466 on a unit is not yet verified.
+
 | Minor | Meaning |
 |---|---|
 | 0 | legacy layout: +27 is 0, and the file declares no config macros and no polyphony |
 | 1 | stable layout of firmware 0.3.2: +27 may be 0, 0x80 or 0x81, with the declarations of [Engine config in firmware 0.3.2](#engine-config-in-firmware-032) |
-| 2 and above | not defined; refused at check 1 |
+| 2 | firmware build 7448 and later: the layout of minor 1, plus engine page knobs 5 to 8 (sources 22 to 25) and the per-source knob rule of [Engine page knobs at format minor 2](#engine-page-knobs-at-format-minor-2); from build 7466 also the step tool records (kind 7 on surface 1) of [Step tools at format minor 2](#step-tools-at-format-minor-2) |
+| 3 and above | not defined; refused at check 1 |
 
 Header bytes at each minor. "Same" means that the minor 0 rule applies.
 
-| Bytes | Field | Minor 0 | Minor 1 |
-|---|---|---|---|
-| 0 to 3 | magic | `CRE3` (check 1) | same |
-| 4, 5 | H, header size | 64 + 8T + 8C to 4,096, a multiple of 4 (check 1) | same |
-| 6, 7 | format minor | 0 (check 1) | 1 (check 1) |
-| 8 to 11 | n, body words | 389 to 8,192; file size H + 3n (checks 1 and 10) | same |
-| 12 to 15 | body CRC | CRC-32 of the body (check 10) | same |
-| 16 to 19 | platform id | 1 (check 4) | same |
-| 20 to 23 | queue ABI | 0x000300 + ABI minor (checks 3 and 5) | same |
-| 24 | engine class | 1 to 255; the host policy allows 1 to 127 (check 16) | same |
-| 25 | T, table descriptors | 0 to 15; 0 below ABI minor 2 (check 12) | same |
-| 26 | C, control records | 0 to 16 (check 17) | same |
-| 27 | engine config | 0 only (check 16) | 0, 0x80, or 0x81 with FM class 1 (check 16) |
-| 28 to 31 | engine version | any value; information only | same |
-| 32 to 35 | engine capabilities | CORE set; bits defined at the ABI minor; bits 24 to 31 zero (check 5) | same |
-| 36 to 39 | host needs | bits defined at the ABI minor; bits 24 to 31 zero (checks 5 and 6) | same |
-| 40 to 43 | wanted sources | bits defined at the ABI minor; bits 22 to 31 zero (check 5) | same |
-| 44 | lanes | 1 to 4; 5 to 8 with LANES8 (check 7) | same |
-| 45 | K | 4 to 16 (check 7) | same |
-| 46 | sound slots | 0 to 32; up to 128 at ABI minor 1 (check 7) | same |
-| 47 | flags | bit 0 with NOTEPITCH only; bits 1 to 7 zero (check 8) | same |
-| 48 to 51 | release tail | any value; 0 the firmware default | same |
-| 52 to 55 | declared cycles | 1 to E (check 13) | same |
-| 56 to 59 | memory claims | a subset of the granted windows (check 9) | same |
-| 60 to 63 | header CRC | CRC-32 of bytes 0 to H - 1, this field as zero (check 2) | same |
+| Bytes | Field | Minor 0 | Minor 1 | Minor 2 |
+|---|---|---|---|---|
+| 0 to 3 | magic | `CRE3` (check 1) | same | same |
+| 4, 5 | H, header size | 64 + 8T + 8C to 4,096, a multiple of 4 (check 1) | same | same |
+| 6, 7 | format minor | 0 (check 1) | 1 (check 1) | 2 (check 1) |
+| 8 to 11 | n, body words | 389 to 8,192; file size H + 3n (checks 1 and 10) | same | same |
+| 12 to 15 | body CRC | CRC-32 of the body (check 10) | same | same |
+| 16 to 19 | platform id | 1 (check 4) | same | same |
+| 20 to 23 | queue ABI | 0x000300 + ABI minor (checks 3 and 5) | same | same |
+| 24 | engine class | 1 to 255; the host policy allows 1 to 127 (check 16) | same | same |
+| 25 | T, table descriptors | 0 to 15; 0 below ABI minor 2 (check 12) | same | same |
+| 26 | C, control records | 0 to 16 (check 17) | same | same |
+| 27 | engine config | 0 only (check 16) | 0, 0x80, or 0x81 with FM class 1 (check 16) | same |
+| 28 to 31 | engine version | any value; information only | same | same |
+| 32 to 35 | engine capabilities | CORE set; bits defined at the ABI minor; bits 24 to 31 zero (check 5) | same | same |
+| 36 to 39 | host needs | bits defined at the ABI minor; bits 24 to 31 zero (checks 5 and 6) | same | same |
+| 40 to 43 | wanted sources | bits defined at the ABI minor; bits 22 to 31 zero (check 5) | same | bits defined at the ABI minor; bits 22 to 25 are the engine page knobs 5 to 8; bits 26 to 31 zero (check 5) |
+| 44 | lanes | 1 to 4; 5 to 8 with LANES8 (check 7) | same | same |
+| 45 | K | 4 to 16 (check 7) | same | same |
+| 46 | sound slots | 0 to 128 (check 7); above 16, no choice or toggle on the Sample view (check 17) | same | same, and above 16 no step tool record either (check 24) |
+| 47 | flags | bit 0 with NOTEPITCH only; bits 1 to 7 zero (check 8) | same | same |
+| 48 to 51 | release tail | any value; 0 the firmware default | same | same |
+| 52 to 55 | declared cycles | 1 to E (check 13) | same | same |
+| 56 to 59 | memory claims | a subset of the granted windows (check 9) | same | same |
+| 60 to 63 | header CRC | CRC-32 of bytes 0 to H - 1, this field as zero (check 2) | same | same |
 
-* Bytes 64 to H - 1 keep one grammar at both minors. A config macro declaration or a polyphony declaration in a
-  file with +27 = 0 fails check 17, so a minor 0 file cannot carry one.
+* Bytes 64 to H - 1 keep the minor 0 grammar at every minor, with two additions at minor 2: kind 4 records on surface 2
+  may name sources 22 to 25, and check 23 follows check 17; kind 7 records on surface 1 are the step tools, and check
+  24 follows check 23 (build 7466 and later). Kinds 0 and 8 to 15, and kind 7 on surfaces 0 and 2, stay refused at
+  every minor. A config macro
+  declaration or a polyphony declaration in a file with +27 = 0 fails check 17, so a minor 0 file cannot carry one.
 * A reserved bit that is not 0 refuses the file at every minor. A new field needs a higher format minor.
 * Firmware 0.3.2 reads minors 0 and 1. Firmware 0.3.1 reads minor 0 only, and refuses a minor 1 file at check 1. The
   pack then plays samples.
+* Firmware build 7448 and later read minors 0, 1 and 2. Firmware older than build 7448 refuses a minor 2 file at check 1,
+  before it reads anything else, and the pack plays samples. The loader and `tools/module.py` do not offer a minor 2
+  file to a unit below the build named by `format_minor_2_from_app_build` in the USB policy (7448 until a release
+  names its own build). A minor 2 file with a step tool record (kind 7) is not offered below the build named by
+  `step_tools_from_app_build` (7466 until a release names its own build). Build 7448 refuses such a file at check 17,
+  and firmware 0.3.2 refuses every minor 2 file at check 1.
 * A minor 0 file becomes a minor 1 file by a change of +6 and of the header CRC. The body and its CRC stay the same.
   The header CRC is part of the residency key, so the unit loads the changed file once more.
+* A minor 1 file becomes a minor 2 file the same way, if it has no kind 4 record on surface 0 on a class other than
+  FM class 1, and its kind 4 records on surface 2 are in source order 17, 18, ... without gaps. At minor 1 the knob of
+  such a record is its rank in record order; at minor 2 it is fixed by the source, so only that order gives the
+  same knobs. `engine_file.py minor2 in.dse out.dse` makes the change and refuses any other file with the reason.
 
 **How an author chooses.**
 
 * Without declarations (+27 = 0), write minor 0. The file loads on 0.3.1 and on 0.3.2. FM 2.0.0 and 2.1.0 are such files.
 * With declarations (+27 = 0x80 or 0x81), write minor 1. The file needs firmware 0.3.2. Every engine of a class other
-  than FM class 1 needs declarations on platform 1, so it is always minor 1.
-* `ui3` writes minor 1. A file with +27 = 0 at minor 1 is valid, but it needs firmware 0.3.2 for no gain.
+  than FM class 1 needs declarations on platform 1, so it is minor 1 or minor 2.
+* With engine page knobs 5 to 8 (sources 22 to 25), write minor 2. The file needs firmware build 7448 or later and
+  does not load on 0.3.2.
+* With a step tool record (kind 7: accent or slide), write minor 2. The file needs firmware build 7466 or later; it
+  does not load on build 7448 or on 0.3.2.
+* `ui3` writes minor 1; `ui3 --minor 2` writes minor 2 when minor 2 reads the file as minor 1 does (see above). A file
+  with +27 = 0 at minor 1 is valid, but it needs firmware 0.3.2 for no gain.
 
 ### Engine capability bits
 
@@ -294,7 +323,8 @@ The loader, the card scan and the tools read them.
 
 An engine declares its controls on the unit with C control records (+26). The records start at byte 64 + 8T,
 directly after the table descriptors. Each record is 8 bytes. The records are part of format minor 0 and ABI minor 0.
-The config macro and polyphony declarations need format minor 1.
+The config macro and polyphony declarations need format minor 1. Sources 22 to 25 need format minor 2. The step tool
+record (kind 7) needs format minor 2 and firmware build 7466.
 No capability bit gates them.
 
 * An engine with C = 0 has no Sample view controls and no controls on the engine page. It plays its built-in defaults for every
@@ -306,13 +336,13 @@ No capability bit gates them.
 | Byte | Field | Rule |
 |---|---|---|
 | 0 | kind and surface | bits 3 to 0 kind; bits 5 and 4 surface; bits 7 and 6 zero |
-| 1 | source id | kind 1: 8; kinds 2 and 3: 16 or 21; kind 4: 9 to 11 on surface 0, or 17 to 20 on surface 2 |
+| 1 | source id | kind 1: 8; kinds 2 and 3: 16 or 21; kind 4: 9 to 11 on surface 0, or 17 to 20 on surface 2, and 22 to 25 on surface 2 at format minor 2; kind 7: the tool, 0 accent or 1 slide |
 | 2 | bit offset | kinds 2 and 3: 0 to 23, the lowest bit of the field in the bank word |
 | 3 | width | kind 2: 1 to 3 bits; kind 3: 1 |
 | 4 | count | kind 1: equal to +46; kind 2: 2 to 8, and at most 2^width; kind 3: 1 |
 | 5 | default | kinds 1 and 2: 0 to count - 1; kind 3: 0 or 1; kind 4: 0 to 127 |
-| 6 | colours | kinds 1 to 3: bits 3 to 0 the bright hue, bits 7 to 4 the dim hue; kind 4: bits 3 to 0 the knob hue, bits 7 to 4 zero |
-| 7 | flags | bits 4 to 0 enable reference; bit 5 enable sense; bit 6 new row; bit 7 zero |
+| 6 | colours | kinds 1 to 3 and 7: bits 3 to 0 the bright hue, bits 7 to 4 the dim hue; kind 4: bits 3 to 0 the knob hue, bits 7 to 4 zero |
+| 7 | flags | bits 4 to 0 enable reference; bit 5 enable sense; bit 6 new row, which kinds 2, 3 and 7 use (a kind 4 record at format minor 2 requires it 0); bit 7 zero; kind 7: bits 5 to 0 and bit 7 zero, so it has no enable reference |
 
 Kinds 5 and 6 use bytes 1 to 7 as their table states.
 
@@ -321,11 +351,13 @@ Kinds 5 and 6 use bytes 1 to 7 as their table states.
 | 1 | sounds | 1 | the sound slots of source 8: count, default and colours; at most one |
 | 2 | choice | 1 or 2 | a radio field in a bank word: count pads, one current value |
 | 3 | toggle | 1 or 2 | a one-bit field on one pad |
-| 4 | continuous | 0 or 2 | surface 0 declares a config macro, source 9 to 11 ([Engine config in firmware 0.3.2](#engine-config-in-firmware-032)); surface 2 declares sources 17 to 20 on knobs 1 to 4 of the engine page |
+| 4 | continuous | 0 or 2 | surface 0 declares a config macro, source 9 to 11 ([Engine config in firmware 0.3.2](#engine-config-in-firmware-032)); surface 2 declares sources 17 to 20 on knobs 1 to 4 of the engine page, and at format minor 2 also sources 22 to 25 on knobs 5 to 8 ([Engine page knobs at format minor 2](#engine-page-knobs-at-format-minor-2)) |
 | 5 | macro defaults | 0 | byte 1 the first source id, 0 or 6; bytes 2 to 7 the defaults 0 to 127 of the six sources from that id |
 | 6 | identity and polyphony | 0 | bytes 1 to 4: nonzero settings key, little-endian; byte 5: allowed voice-count mask; byte 6: default count; byte 7: zero; at most one |
+| 7 | step tool | 1 | format minor 2, build 7466 and later: one pad of the Sample view that is a tool for the steps of track 8, not a value; byte 1 the tool, 0 accent or 1 slide, each at most once; bytes 2 to 5 zero ([Step tools at format minor 2](#step-tools-at-format-minor-2)) |
 
-* Kinds 0 and 7 to 15 are refused.
+* Kinds 0 and 8 to 15 are refused at every format minor, minor 2 included. Kind 7 is refused at minor 0 and 1, on
+  surface 0 and on surface 2 (check 17); on surface 1 at minor 2 it is the step tool.
 * Surface codes: 0 config macro declarations or table state; 1 the Sample view of track 8, rows 3 and 4; 2 the engine
   page, page 1 of the config page; 3 refused.
 * In a kind 5 record with first id 6, the byte for source 8 is 0. Kind 1 gives the default of source 8.
@@ -351,12 +383,12 @@ Capacity:
 | Item | Limit |
 |---|---|
 | records per engine | 16 |
-| Sample view | 32 pads: rows 3 and 4 of page 1 and of page 2 |
-| Sample view with choices and sounds | 16 choice pads on page 1 and 16 sound slots on page 2 |
-| engine page | 32 pads in rows 1 to 4, and knobs 1 to 4 |
-| pads per field | 1 for a toggle, 2 to 8 for a choice; a field never spans two rows |
+| Sample view | 16 pads on each of up to 8 pages: rows 3 and 4 of every page (at most 128 sound slots) |
+| Sample view with choices and sounds | 16 choice pads on page 1 and 16 sound slots on page 2; a step tool counts as a choice |
+| engine page | 32 pads in rows 1 to 4, and knobs 1 to 4 (knobs 1 to 8 at format minor 2) |
+| pads per field | 1 for a toggle or a step tool, 2 to 8 for a choice; a field never spans two rows |
 | bank words | 2 (sources 16 and 21), 24 bits each |
-| fields | at most 16 in all, one per record |
+| fields | at most 16 in all, one per record; a step tool takes one pad and no bank bits |
 
 ### Body and shim block
 
@@ -407,7 +439,9 @@ The packaging commands are in development. Their arguments are not yet fixed.
    [pinned line assembler](../../tools/dspvoice/toolchain/README.md#dsp-line-assembler) or your own assembler. The
    choice of assembler does not replace the conformance runner. Record the assembler in metadata tag 0x50.
 3. Write a manifest with the header fields, the control records and the metadata of your engine. The declared cycles
-   (+52) must be 1 to E ([Fixed header](#fixed-header)).
+   (+52) must be 1 to E ([Fixed header](#fixed-header)). To offer the step tools, add a kind 7 record for each of them
+   and write format minor 2 ([Step tools at format minor 2](#step-tools-at-format-minor-2)); the engine needs no code
+   for them.
 4. Run `make3`. It inserts the pinned shim image of the platform as body words 0 to 383. It writes the control
    records and the control labels (tag 0x12). It computes the body CRC and the header CRC.
 5. Run `check`. It applies every file rule of this page, check 17 included.
@@ -447,13 +481,13 @@ bytes, and the transmission pass must retain its integrity checks.
 
 | # | Check |
 |---|---|
-| 1 | magic 0x33455243; format minor 0 or 1 ([Format version](#format-version)); H from 64 + 8T + 8C to 4,096 and a multiple of 4; file size exactly H + 3n |
+| 1 | magic 0x33455243; format minor 0, 1 or 2 ([Format version](#format-version)); H from 64 + 8T + 8C to 4,096 and a multiple of 4; file size exactly H + 3n |
 | 2 | header CRC (+60) over all H bytes, the control records included |
-| 3 | queue ABI 0x000300 + m, with m at most the ABI minor of the firmware |
+| 3 | queue ABI is 0x000300. Firmware 0.3.2 and the 0.3.3 builds accept this word only, at any number of sound slots up to 128 |
 | 4 | the platform id is one that this firmware composes |
 | 5 | every bit set in +32, +36 and +40 is defined at the minor m of the file; bits 24 to 31 of +32 and +36 are zero; CORE (bit 0 of +32) is set |
 | 6 | the host needs (+36) are a subset of the host capabilities that this firmware offers |
-| 7 | lanes 1 to 4, or 5 to 8 with LANES8 in +36; K 4 to 16; sound slots 0 to 32, or up to 128 at minor 1 or later |
+| 7 | lanes 1 to 4, or 5 to 8 with LANES8 in +36; K 4 to 16; sound slots 0 to 128 |
 | 8 | flags: bit 0 set only with NOTEPITCH in +36; bits 1 to 7 zero |
 | 9 | the memory claims (+56) are a subset of the windows that the platform grants |
 | 10 | n from 389 to 8,192; the CRC-32 of body bytes 0 to 1,151 is in the accepted shim set of the platform |
@@ -461,17 +495,25 @@ bytes, and the transmission pass must retain its integrity checks.
 | 12 | table descriptors: T at most 15, only at minor 2 or later, every rule of [Table descriptors](#table-descriptors) |
 | 13 | declared cycles (+52) from 1 to E, the platform budget ([Cycles per block](#cycles-per-block)) |
 | 14 | after the load: ready header MAGIC, VERSION equal to +20, word 4 equal to bits 0 to 23 of +32, word 5 equal to +44 and +45 |
-| 15 | the press size S + L is at most 24, with S computed from the actual wanted sources, 14 to 21 included ([How presses are staged](#how-presses-are-staged)) |
-| 16 | +27 is 0, 0x80 or 0x81; 0x80 and 0x81 require format minor 1; 0x81 requires FM class 1; class (+24) is nonzero; host policy in `check3`, `cre3_check` and the web loader also refuses classes 128 to 255 |
-| 17 | the control records and their placement ([Check 17](#check-17-control-records)) |
+| 15 | the press size S + L is at most 24, with S computed from the actual wanted sources, 14 to 21 included (14 to 25 at format minor 2) ([How presses are staged](#how-presses-are-staged)) |
+| 16 | +27 is 0, 0x80 or 0x81; 0x80 and 0x81 require format minor 1 or 2; 0x81 requires FM class 1; class (+24) is nonzero; host policy in `check3`, `cre3_check` and the web loader also refuses classes 128 to 255 |
+| 17 | the control records and their placement ([Check 17](#check-17-control-records)); a kind 7 record is refused here at minor 0 and 1, on surfaces 0 and 2, and at minor 2 on firmware below build 7466 |
+| 23 | format minor 2 only, after check 17: the engine page knob records ([Check 23](#check-23-engine-page-knob-records)) |
+| 24 | format minor 2 only, after check 23: the step tool records ([Check 24](#check-24-step-tool-records)) |
 
-* Check 5: wanted bits 14 to 21 are defined at ABI minor 0. Bits 12 and 13 need minor 1. Bits 22 to 31 are reserved.
+The loader and `module.py card engine-put` admit more than 32 sound slots only for firmware that has the wider bound (`sound_slots_over_32_from_app_build` in the USB policy). On older firmware, including 0.3.2, they refuse such a file with check 7 before any transfer.
+
+
+* Check 5: wanted bits 14 to 21 are defined at ABI minor 0. Bits 12 and 13 need minor 1. Bits 22 to 25 are defined at format
+  minor 2 only. Bits 22 to 31 are reserved at minor 0 and 1, bits 26 to 31 at minor 2.
+* A file that fails several checks reports the first in the order 1 to 17, then 23, then 24. A file that breaks 17
+  reports 17; one that breaks 23 and 24 reports 23. Checks 18 to 22 are I/O and loader results, not file checks.
 
 ### Who applies the checks
 
 | Group | Checks | Applied by |
 |---|---|---|
-| File checks: they depend only on the file | 1, 2, 5, 7, 8, 11, 12, 15, 16, 17 and the bounds of 10 | the firmware in its load passes; the USB writer before it commits a file; the card scan, as a verdict; the tools |
+| File checks: they depend only on the file | 1, 2, 5, 7, 8, 11, 12, 15, 16, 17, 23, 24 and the bounds of 10 | the firmware in its load passes; the USB writer before it commits a file; the card scan, as a verdict; the tools |
 | Platform checks: they depend on the firmware | 3, 4, 6, 9, 13 and the shim set of 10 | the firmware in its load passes; the card scan, as a verdict; the tools, against a platform table |
 | Runtime check: it depends on the running engine | 14 | the firmware only, after streaming and startup |
 
@@ -535,31 +577,43 @@ way for every class. Down shows the next page. Up shows the previous page.
 
 Knobs on page 1:
 
-| Knob | FM class 1 | Other classes |
-|---|---|---|
-| 1 to 4 | Tune, then sources 9 to 11 | the kind 4 records of surface 2 (sources 17 to 20), in record order |
-| 5 | none | none (dark) |
-| 6 to 8 | none | sources 9 to 11 |
+| Knob | FM class 1 | Other classes, format minor 0 and 1 | Other classes, format minor 2 |
+|---|---|---|---|
+| 1 to 4 | Tune, then sources 9 to 11 | the kind 4 records of surface 2 (sources 17 to 20), in record order | sources 17 to 20, knobs 1 to 4 by source |
+| 5 | none (dark) | none (dark) | source 22 if declared, else dark |
+| 6 to 8 | none (dark) | sources 9 to 11 | sources 23 to 25 if declared, else dark |
 
-* Tune exists only on the FM page (knob 1). It is not a source. On the engine page of another class, knob 5 is
-  dark and has no function: pitch comes from the pads, the scale and MIDI notes.
+* Tune exists only on the FM page (knob 1). It is not a source. On the engine page of another class there is no Tune
+  knob: pitch comes from the pads, the scale and MIDI notes. At format minor 0 and 1, knob 5 of that page is dark
+  and has no function.
+* The FM page keeps Tune and the three modulator knobs 2 to 4. Its knobs 5 to 8 stay dark and have no function at
+  every format minor.
 * A knob without a record or declaration is dark and has no function.
 * The pads of the engine page are the choice and toggle records of surface 2 ([Placement](#placement)).
 * The engine page exists for every loaded engine of another class, also without records. Then every knob and pad
   of the page is dark.
 * Firmware 0.3.2 has no page 4. Surface 2 records in an FM class 1 file pass check 17, which does not test the class,
   but they have no page: page 1 of FM is the FM page, and only the other classes get the engine page. No panel
-  control edits them.
+  control edits them. At format minor 2, check 23 refuses them.
 
 **Compatibility.**
 
 * Firmware 0.3.1 and earlier refuse a file with +27 not 0. Such a file is format minor 1, so they refuse it at
   check 1. The pack plays samples.
+* Firmware 0.3.2 refuses a format minor 2 file at check 1 and plays samples. Firmware build 7448 and later read it
+  ([Format version](#format-version)).
 * The loader and `tools/module.py` of 0.3.2 refuse to install any engine file on firmware below build 7400, format
   minor 0 included. On older firmware, install the firmware first.
 * A file with +27 = 0 loads on 0.3.1 and on 0.3.2. FM 2.0.0 and 2.1.0 are such files.
 * The `check3` and `cre3_check` tools of 0.3.2 accept +27 = 0x80 and 0x81 at format minor 1. They refuse them at
-  minor 0. The tools and the loader of 0.3.1 refuse a minor 1 file at check 1.
+  minor 0. The tools and the loader of 0.3.1 refuse a minor 1 file at check 1. The tools and the loader of the next
+  release read minor 2, and refuse to install a minor 2 file on a unit below build 7448 (below the build of
+  `format_minor_2_from_app_build`, or when the policy names none).
+* Firmware build 7448 reads minor 2 but refuses a kind 7 record at check 17. The tools and the loader refuse to install
+  a file with step tool records on a unit below the build of `step_tools_from_app_build` (7466), or when the policy
+  names none ([Step tools at format minor 2](#step-tools-at-format-minor-2)).
+* The config macro declarations (kind 4 surface 0) of a class other than FM are refused at format minor 2 (check 23).
+  Such an engine declares its knobs 6 to 8 as sources 23 to 25 and reads those sources.
 
 **Add declarations to an existing file.** The tool changes only the header. The DSP body does not change.
 
@@ -579,9 +633,138 @@ Knobs on page 1:
 * The tool accepts only a file with +27 = 0.
 * It declares only the wanted sources among 9 to 11. It copies their defaults from the kind 5 record with first id 6,
   which must then exist.
-* It keeps the settings key, writes +27, C and format minor 1, and computes the header CRC again.
+* It keeps the settings key, writes +27, C and format minor 1, and computes the header CRC again. With `--minor 2` it
+  then writes format minor 2 by the rule of [Format version](#format-version) and refuses a file that minor 2 would
+  read differently, for instance an engine of a class other than FM with wanted sources 9 to 11 (their macro
+  declarations are refused at minor 2). `engine_file.py minor2 in.dse out.dse` does the same for a file that
+  already has its declarations.
 * Hue ids follow the [hue table](#control-records).
 * This is metadata authoring, not runtime qualification. Test the result on a unit with firmware 0.3.2.
+
+### Engine page knobs at format minor 2
+
+Firmware build 7448 and later. At format minor 2 the engine page has eight knobs, for every class other than FM
+class 1. A kind 4 record on surface 2 names its knob by its source:
+
+| Source | 17 | 18 | 19 | 20 | 22 | 23 | 24 | 25 |
+|---|---|---|---|---|---|---|---|---|
+| Knob | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+
+Source 21 is bank B and is not a knob. At minor 0 and 1 the knob of a record is its rank among the kind 4 records of
+surface 2, in record order. At minor 2 record order no longer places knobs.
+
+| Byte | Value at format minor 2 |
+|---|---|
+| 0 | 0x24: kind 4, surface 2 |
+| 1 | source id 17, 18, 19, 20, 22, 23, 24 or 25; each at most once; wanted (+40) |
+| 2 to 4 | 0 |
+| 5 | default, 0 to 127 |
+| 6 | knob hue, 0 to 7 ([hue ids](#control-records)); bits 7 to 4 zero |
+| 7 | flags: bits 4 to 0 enable reference, bit 5 enable sense, as for the other records; bit 6 zero; bit 7 zero |
+
+* The kind 6 record (settings key) is required, as at minor 1.
+* A source 22 to 25 is a PARAM single entry with a 7-bit value, like sources 17 to 20. The ARM issues it only to an
+  engine that wants it. Staging, coalescing and the snapshot at a press are those of [How presses are staged](#how-presses-are-staged).
+* S + L: the largest S at format minor 2 is 16 (sources 0 to 11 in 4 PARAM3 entries, 14 to 25 as 12 singles), so S + L
+  is at most 20 with 4 lanes.
+* The opening phase is at most 20 entries: 4 HELLO, 4 PARAM3 and 12 singles.
+* Class FM 1 has no kind 4 record on surface 2 at minor 2. Its FM page keeps Tune and the three modulator knobs
+  (sources 9 to 11); its knobs 5 to 8 stay dark.
+* A class other than FM declares no config macro at minor 2 (kind 4 on surface 0 is refused). Its knobs 6 to 8 are
+  sources 23 to 25. Sources 9 to 11 may still be wanted, because a kind 5 record with first id 6 requires them, and
+  then reach the engine without a knob.
+* Kinds 0 and 8 to 15 are refused at minor 2, as at every minor. Kind 7 is allowed on surface 1 only, from build 7466
+  ([Step tools at format minor 2](#step-tools-at-format-minor-2)).
+* Metadata: the source label (tag 0x10) and the source detail (tag 0x11) accept source ids 22 to 25 in a minor 2
+  file, for a source that the file wants.
+
+**Tune.** The stored FM Tune value (patch slot 7, byte +4 of the project) applies only to an engine that has a Tune
+knob. From build 7448 that is FM class 1 only. Every other engine plays at the neutral Tune (64: no offset), at every
+format minor, also when the project holds an off-centre FM Tune. The stored value is kept. Switching back to FM
+gives the FM page its Tune again, and 0.3.2 detunes those engines again when it opens the same project. The change
+applies at the next ONSET: a sounding note keeps its pitch. No file can declare a Tune knob of its own yet: a kind 4
+record of surface 2 with any other source than 17 to 20 or 22 to 25 is refused at check 23. (Issue 132.)
+
+**Status.** Read from the firmware source and measured on the host: the C grammar and the Python checker give the same
+check number on one matrix of files, 17 before 23; the producer model sends sources 22 to 25 as PARAM singles. Not
+verified on a unit: the lights, the knob input, the project storage and the Tune behaviour described on this page for
+build 7448.
+
+### Step tools at format minor 2
+
+Firmware build 7466 and later; format minor 2 only. A step tool is a pad of the Sample view that the engine
+file declares and that edits the steps of the sequencer. The tools are firmware. The engine file only declares them:
+an engine has no code for a tool and gets no new command. Two tools exist, 0 accent and 1 slide.
+
+| Byte | Value of a kind 7 record |
+|---|---|
+| 0 | 0x17: kind 7, surface 1 |
+| 1 | the tool: 0 accent, 1 slide; each at most once; 2 to 255 are refused |
+| 2 to 5 | 0 (no offset, width, count or default: a tool stores no value) |
+| 6 | colours: bits 3 to 0 the bright hue, bits 7 to 4 the dim hue, each 0 to 7 ([hue ids](#control-records)) |
+| 7 | flags: only bit 6 (new row); bits 5 to 0 and bit 7 are 0, so a tool has no enable reference |
+
+* A tool needs no settings key and no wanted source. No value is stored in the project.
+* A tool takes one pad. It is placed in the Sample view walk exactly as a kind 3 toggle, with the new row flag as for
+  kinds 2 and 3 ([Placement](#placement)).
+* A tool counts as a choice: the sounds then start on page 2, and +46 (sound slots) above 16 is refused
+  ([Check 24](#check-24-step-tool-records)).
+* A file with a kind 7 record needs build 7466 or later. Build 7448 refuses it at check 17 (kind 7). Firmware 0.3.2
+  refuses every minor 2 file at check 1. The tools (`tools/module.py`), the USB policy and the web loader refuse to
+  install such a file on firmware below the build named by `step_tools_from_app_build` in the USB policy, which is
+  7466 next to `format_minor_2_from_app_build` = 7448.
+* Every other engine file (minor 0, minor 1, minor 2 without tool records) plays and records as before. This is a
+  statement about behaviour, not about identical code. Three differences exist for such files: the recorder clears bit 30
+  of the entry of each new recorded note on track 8 (a write the stock never reads); the player reads the tool records
+  at each newly played step of track 8 and writes one state byte (the output is unchanged; about a few hundred cycles
+  a step, inferred); the stack depth of the pad hook is 16 bytes and that of the frame hook 48 bytes larger.
+
+**The gesture.** In the Sample view, on the page of the tool pads: hold a tool pad and tap steps.
+
+| Action | Effect |
+|---|---|
+| hold a tool pad | the 16 step pads show the property of the tool. Bright hue: a step with a note that has it. Dim hue: a step with a note without it. Dark: no note. The hues come from the record |
+| tap a step with a note, Accent | the velocity becomes 127 when it is below 100, else 96 (the stock entry velocity) |
+| tap a step with a note, Slide | when the step slides now, the gate becomes 6; else it becomes max(gate + 6, t(P)), at most 255 |
+| tap a step without a note | nothing |
+| a tool pad alone | nothing sounds and nothing is edited |
+| press another pad of the engine while a tool pad is down | the tool ends |
+| module picker, or a module has the pads | no tool tap |
+
+* Accent is the velocity of a step: a step has it at velocity 100 or more (fixed).
+* Slide is the gate of a step held into the next step. A step slides when floor(P x gate / 6) > P. P is the number of
+  pulses per step of the pattern rate. The smallest gate that slides is t(P) = 6 + ceil(6 / P):
+
+| Rate index | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| P, pulses per step | 2 | 3 | 4 | 6 | 8 | 12 | 16 | 24 |
+| t(P) | 9 | 8 | 8 | 7 | 7 | 7 | 7 | 7 |
+
+* The Slide tap is a lossy toggle: the gate that the step had before the slide was set is not kept. The tap that
+  switches a slide off gives gate 6.
+* The tools act on the visible half of the pattern, steps 1 to 16 or 17 to 32.
+* The edit is an ordinary step edit. It shows in the Velocity and Gate views, goes out on MIDI, and is kept by copy,
+  mutate, save and load.
+
+**What an engine gets from a tool.** The firmware changes the notes that it sends only as follows, and only for an
+engine file that declares the tool named.
+
+| Name | Applies to | Effect |
+|---|---|---|
+| Same pitch tie | a file with the slide tool | Two steps of the same pitch are one held note for the engine when the first note still sounds at the second step (its gate runs past the start of the next step), the steps are different steps (a ratchet inside one step still retriggers), the second step is a plain one note step (not a step chord), the arpeggiator is off, and the earlier note still owns its voice. The engine then gets no RELEASE, no KILL and no ONSET at the second step; the off of the second step releases the note. The velocity and parameter snapshot of the second step do not apply. MIDI out still retriggers. If a step of another pitch or a pad press took the lane in between, the second step plays as before |
+| Recorded legato | a file with the slide tool and without chords | In live recording (pads, MIDI), a note pressed while the previous note is still held lengthens the recorded gate of the previous note to at least t(P), so that playback overhangs. The stock records the earlier note from its own press to its own release, so a short overlap can round to gate 6 |
+| One note per step key | a file with a step tool and without chords | In the Note view, holding a step and pressing a key sets the note of the step as on stock; no step chord is entered. Live recording does not make chord steps |
+
+* "Without chords" means a file of a class other than FM class 1, or an FM class 1 file with +27 = 0x80 (no chord
+  controls).
+* Without the slide tool, a repeated pitch retriggers as before, and the recorder keeps its stock gate. The overlap
+  words that an engine reads at a step boundary are in [Note order](#note-order).
+
+**Status.** Read from the firmware source and measured on the host: the C grammar and the Python checker give the same
+check number on one matrix of files, 17 before 23 before 24; the policy field and the loader reason exist. Offline
+emulator tests only. No unit has run a step tool yet: the pads, the lights, the gesture, the tie and the recorded
+legato are not verified on a unit. The values of t(P) are read from the formula and the
+stock pulse table, not measured on a unit.
 
 ### Check 17: control records
 
@@ -589,21 +772,162 @@ Every site that applies the file checks applies check 17 with the same written r
 the reason "controls", and the pack plays samples.
 
 1. C is at most 16. H is at least 64 + 8T + 8C.
-2. Each kind, surface and source id is one that [Control records](#control-records) allows. Every unused byte is 0.
-3. Exactly one kind 1 record exists when +46 is not 0, and none when +46 is 0. Its count equals +46. Above 32 sound
-   slots (ABI minor 1), no other record uses the Sample view.
+2. Each kind, surface and source id is one that [Control records](#control-records) allows (kind 7 on surface 1 only at
+   format minor 2). Every unused byte is 0.
+3. Exactly one kind 1 record exists when +46 is not 0, and none when +46 is 0. Its count equals +46. Above 16 sound
+   slots, no choice or toggle record uses the Sample view (a step tool record in that case is check 24).
 4. At most two kind 5 records exist, with first ids 0 and 6, each at most once. The byte for source 8 is 0. Every
    default is 0 to 127.
-5. At most one kind 6 record exists, and its key is not 0. A kind 2 or 3 record, or a kind 4 record on surface 2, requires it. With header +27 = 0, bytes 5 to 7 are zero. With explicit declarations, only FM class 1 may declare polyphony: byte 5 uses bits 0 to 3 for allowed counts 1 to 4; byte 6 must name a count in that set. An empty set requires default 0. Non-FM records require both bytes zero; byte 7 is always zero.
+5. At most one kind 6 record exists, and its key is not 0. A kind 2 or 3 record, or (below format minor 2) a kind 4 record on surface 2, requires it. With header +27 = 0, bytes 5 to 7 are zero. With explicit declarations, only FM class 1 may declare polyphony: byte 5 uses bits 0 to 3 for allowed counts 1 to 4; byte 6 must name a count in that set. An empty set requires default 0. Non-FM records require both bytes zero; byte 7 is always zero.
 6. Kinds 2 and 3: offset + width is at most 24. In one bank word, the fields do not overlap.
 7. Kind 2: count 2 to 8, count at most 2^width, default below count. Kind 3: width 1, count 1, default 0 or 1.
-8. Kind 4: surface 2 allows sources 17 to 20 once each. Surface 0 requires header bit 7, allows sources 9 to 11 once each, and has offset, width and count zero. Both forms require a default from 0 to 127 and hue from 0 to 7.
+8. Kind 4: surface 2 allows sources 17 to 20 once each (at format minor 2, [check 23](#check-23-engine-page-knob-records) applies the rules of sources 17 to 20 and 22 to 25 instead). Surface 0 requires header bit 7, allows sources 9 to 11 once each, and has offset, width and count zero. Both forms require a default from 0 to 127 and hue from 0 to 7.
 9. Every hue is 0 to 7.
 10. An enable reference points to an earlier kind 3 record that has no enable reference of its own.
 11. Every source that a record names is wanted (+40). Every wanted bank source (16, 21) has at least one field
-    record. Every wanted source 17 to 20 has its kind 4 record.
-12. The fields fit their surfaces under the [placement rule](#placement).
+    record. Every wanted source 17 to 20 has its kind 4 record (at format minor 2: check 23).
+12. The fields fit their surfaces under the [placement rule](#placement). A step tool that does not fit is check 24, not 17.
 13. Check 15 holds with the actual wanted sources.
+
+### Check 23: engine page knob records
+
+Format minor 2 only. It runs after check 17 has passed, so a file that breaks both reports 17. Check 17 still tests the
+generic parts of a kind 4 record first (wanted source, flags bit 7, hue nibbles, enable reference) and still refuses
+kinds 0 and 8 to 15, kind 7 outside surface 1 and every placement fault of a kind 2 or 3 record.
+
+1. Every kind 4 record on surface 2 names source 17 to 20 or 22 to 25, once each; bytes 2 to 4 are 0; the default is
+   0 to 127; byte 6 is 0 to 7; bit 6 of byte 7 is 0.
+2. Every wanted source 17 to 20 and 22 to 25 has its record.
+3. FM class 1 has no kind 4 record on surface 2.
+4. A kind 4 record on surface 2 requires the kind 6 record (the settings key).
+5. A class other than FM class 1 has no kind 4 record on surface 0 (no config macro declaration).
+
+`tools/cre3_check.py` and the web loader give each rule the text "check 23: ...". The loader reason is "The engine page
+knob records are invalid."
+
+### Check 24: step tool records
+
+Format minor 2 only, firmware build 7466 and later. It runs after checks 1 to 17 and 23, so a file that breaks 17
+reports 17, and a file that breaks 23 and 24 reports 23. Check 17 admits a kind 7 record on surface 1 at minor 2 and
+refuses every other kind 7 record.
+
+1. Every kind 7 record: byte 1 is 0 or 1; bytes 2 to 5 are 0; both hues of byte 6 are 0 to 7; byte 7 is 0 or 64
+   (only the new row bit).
+2. Each tool (0 accent, 1 slide) is declared at most once.
+3. A tool counts as a choice. For the 16 sound rule: a file whose only choice records are tools and that has more than
+   16 sound slots (+46) fails 24; if kind 2 or 3 choice records on surface 1 exist, that rule stays check 17 as
+   before. For the placement rows: a placement overflow caused by a kind 7 record is check 24, one caused by a kind 2
+   or 3 record stays 17.
+
+`tools/cre3_check.py` and the web loader give each rule the text "check 24: ...": "step tool record bytes or a tool
+declared twice", "step tool records overflow the Sample view rows", "step tool records and more than 16 sounds". The
+loader reason is "The step tool records are invalid."
+
+### Check 25 and 26: FM sound records
+
+Format minor 2 only, firmware build 7466 and later (policy field `fm3_from_app_build`). They run after checks 1 to 17,
+23 and 24. Check 17 admits kind 7 on surface 0, kinds 8 to 11 on surface 2 and kind 12 on surface 1 at minor 2 and
+treats them as no source and no pad; every other use of these kinds stays check 17. The records exist for FM class 1
+(the engine page and the Sample view of a class 1 engine).
+
+Check 25, the sound descriptor (kind 7 on surface 0) and the set records:
+
+1. A file with any kind 8 to 11 record has exactly one descriptor; a file without a descriptor has none of them.
+2. The descriptor: byte 1 is the number of sets S (1 to 5); byte 2 is 8, byte 3 is 3 (the knobs, bytes per word);
+   byte 4 is 1 + 11 S (record bytes R); byte 5 is the slot capacity (1 to 7); bytes 6 and 7 are 0.
+3. The file has the settings key (kind 6), the sound records (kind 1) and no kind 2 to 4 record on surface 2. A descriptor
+   needs engine class 1, queue ABI 0x302 and the QUERY capability (header caps bit 2); without them check 25 refuses the file.
+4. Exactly one kind 8 (the set selector): bytes 1 to 3 are 0, byte 4 is S, byte 5 (the default set) is below S, byte 6
+   has no hue bit 3 or 7, byte 7 is 0.
+5. Kind 9 (set knobs), kind 10 (fields) and kind 11 (toggles) name their sets by the mask in byte 1 (not empty, inside
+   the S sets). Knobs of one set are claimed once. A field of width w (1 to 3) with n values (2 to 8, at most 2^w, the
+   default below n) or a toggle (w 1, n 1) lies inside the 24 bank bits at its offset, overlaps no other field of that
+   set, and fits the two pad rows of the page (bit 6 of byte 7 starts a row).
+
+Check 26, the page hues (kind 12 on surface 1): at most one, only with kind 1 records, and no hue above 7 or for a page
+that does not exist (page 1 is the first sound page; pages shift by one when the Sample view has a choice, toggle or
+step tool).
+
+`tools/cre3_check.py` and the web loader give the texts "check 25: ..." and "check 26: ..."; the loader reasons are
+"The sound descriptor or the set records are invalid." and "The page hue record is invalid."
+
+### FM shaped sounds
+
+Build 7466 and later, an engine file with a sound descriptor, ABI 0x302 and the QUERY capability (header caps bit 2).
+A file with a sound descriptor at ABI 0x300, at ABI 0x302 without QUERY, or of an engine class other than 1 is refused by check 25
+(the firmware would never run shaped sounds for it).
+
+* **Store.** Up to seven shaped sounds are kept per project, in the patch slots of tracks 1 to 7 of the project block
+  (offset 0x88 + 64 e, e from 0). A slot is 64 bytes: byte 0 codec 3, byte 1 version (1 a shaped sound, 2 the copy of a
+  factory sound that the sound page keeps while it is open), bytes 2 to 5 the settings key, bytes 6 to 61 the record,
+  byte 62 the parts of a copy that have arrived, byte 63 zero. The record is 19 words (57 bytes with the slot byte):
+  word 0 high byte the sound slot the shaped sound replaces (0 to 63, 0xFF unbound). A 0.3.2 firmware reads the same
+  project and ignores these bytes; a project with other bytes there is left as it is and the slot is not used.
+* **Parameters.** The firmware sends word w of record e as PARAM id 32 + 20 e + w (24-bit value). Order for a record:
+  word 0 unbound (0xFF), words 1 to 18, word 0 with the slot last; at least one audio block between two records. After
+  every engine reset (epoch) every record is sent again. A value outside the ranges of the descriptor is clamped by the
+  firmware before it is sent; a record for a sound that does not exist is sent unbound. An engine binds by word 0 and
+  plays the factory sound while no record binds.
+* **QUERY q 4.** word0 0xA0D004, argument bits 7 to 0 the sound slot, bits 15 to 8 the part p (0 to 3). The reply
+  (X:0x4D08 to X:0x4D0F): BEGIN (4D0F) and END (4D08) hold the commit word of the request (its sequence + 1), TAG
+  (4D09) is 4, answers 4D0A to 4D0E are the factory words 5 p to 5 p + 4; part 3 gives words 15 to 18 and then word 0.
+  The rule of one outstanding reply request is only approximately kept by the firmware job: a job that is dropped
+  (another sound, the page closed) does not take back its request, which may still be in the queue or the ring; its reply
+  is ignored by its id, and the next job asks again after 200 ms. An engine must answer every request it reads. HELLO 0 carries the ABI minor of the file (0x302 gives 2) and HELLO 1 the
+  capability bit 2.
+* **The sound page.** Shift+Track 8 engine configuration, view 3 (the first open since boot goes there for a file with
+  a descriptor). The sets are the pads of the first row; PLAY plays the sound; the field pads of the shown
+  set edit bank fields; knobs of the set edit the words (the delta is added up and written at most every 20 ms). A knob of a short range takes more encoder counts for one value, 2, 4 or 8 for the ranges 0 to 63, 0 to 31 and 0 to 15, so that every knob has the same travel as a knob of 0 to 127; counts that do not make a value yet wait for the next turn, in either direction; a change of set, another sound or leaving the page drops the counts that wait. Knobs 1 to 8 of
+  an operator set: level; attack, decay, sustain, release (knobs 2 to 5, as on the eight macro knobs); ratio whole part (0 to 31),
+  ratio fine part (0 to 63), detune (0 to 63, 32 is none). Knobs 1 to 5 of the voice set: feedback, velocity to brightness, LFO rate,
+  LFO depth, LFO delay; knobs 6 to 8 are dark;
+  the pads of the shown set, by row (the first row holds the sets and PLAY; the selected value of a row and a switch that is on are
+  bright, the other pads of the row and a switch that is off are dim, in the hue of the row):
+
+  | Set | Row | Pads | Meaning | Hue |
+  |---|---|---|---|---|
+  | OP1 to OP4 | 2 | 1 to 8 | velocity sensitivity 0 to 7 | cyan |
+  | OP1 to OP4 | 3 | 1 to 4 | key scaling 0 to 3 | magenta |
+  | VOICE | 2 | 1 to 8 | algorithm 1 to 8 | cyan |
+  | VOICE | 3 | 1 to 4 | LFO wave: sine, triangle, square, random | magenta |
+  | VOICE | 4 | 1 | LFO to pitch, on or off | green |
+  | VOICE | 4 | 2 | LFO to brightness, on or off | yellow |
+  | VOICE | 4 | 3 | LFO to volume, on or off | red |
+
+  The sets are white (selected) and blue; PLAY is white. The knob lights are green for an operator set and yellow for the voice set.
+  Clear + PLAY returns the whole sound to as made, Clear + a knob or set pad the knob or set. The first edit of a
+  factory sound makes it the user's (the copy is written to a free slot, then the record is sent). At most seven sounds are
+  shaped per project; an eighth is refused. The copy of the factory sound that the page keeps also takes a free slot: with
+  all seven slots used, or taken by data saved under another settings key, the page of an unshaped sound shows no knob
+  lights and no fields (there is no room for the copy). A shaped sound or a copy saved under one settings key is not
+  used under another key; it keeps one of the seven slots of that project (the firmware does not remove data of another key). Nothing is held in
+  RAM beyond 35 bytes in the queue block.
+* **Save and load.** The shaped sounds are saved with the project in the same block and sent again after a project
+  load; a sound that the project holds for another engine (other settings key) is kept but never sent.
+
+### FM bank editor
+
+The bank editor is the page `web/bank.html` of the web loader site (next to `loader.html`). It edits the 64 factory sounds of the
+FM engine file `fm.dse` 3.0.1 on the PC and gives you a new file. A sound saved there is in the bank for every project. A shaped sound that a
+project holds on its own is not changed by a new bank.
+
+* Choose `fm.dse` 3.0.1: format minor 2, queue ABI 0x302, engine class 1, the QUERY capability, 64 sounds, the 64 record bank,
+  both CRCs right, the sound page of `fm.dse` 3.0.1, and every static check of the engine file checker in card mode (it runs on the new file
+  too). Any other file is refused with the reason. The file you choose is never changed.
+* The sets and knobs are those of the sound page. OP1 to OP4: level, attack, decay, sustain, release, ratio whole part, ratio fine
+  part, detune, velocity sensitivity, key scaling. VOICE: feedback, velocity to brightness, LFO rate, LFO depth, LFO delay,
+  algorithm, LFO wave, LFO to pitch, brightness and volume. The ranges are those of the sound record; a value outside them is
+  refused. The ratio of an operator is its whole part plus its fine part divided by 64. A sound can be copied to another slot; the
+  copy takes the record only, so the destination slot keeps its own name (the page says so after the copy). The names are shown and
+  are not changed.
+* Make new file writes only the words of the records that changed and the two CRCs (the body CRC and the header CRC, both
+  CRC-32). The size does not change. The page shows the size and the SHA-256 of the new file and offers it as `fm.dse`. Make new file stays off until a value differs from the file you chose; with no change there is nothing to save.
+* The new file has the size of `fm.dse` 3.0.1, above 15,360 bytes. It needs firmware build 7466 or newer; older firmware refuses it and
+  plays samples. Install it with a card reader ([card reader](synth.md#select-the-fm-engine-with-a-card-reader)), or over USB with the
+  loader, which sends it in chunks.
+* The page has no MIDI, USB or device access. It reads the file you choose and hands back a new file.
+* Not built: import of a shaped sound from a project backup, and renaming (a name has its own length, and the header is padded to a
+  multiple of 4, so a new name can change the file size).
 
 ### Refusals
 
@@ -917,11 +1241,12 @@ Class 0xC:
 
 * PARAM3 carries sources id, id + 1 and id + 2. Only sources 0 to 12 go in a triple. Pitch bend (13) is sent with
   PARAM only, so id is at most 10.
-* Sources 14 to 21 are sent with PARAM only, also the 7-bit sources 17 to 20. They are never in a triple.
+* Sources 14 to 25 are sent with PARAM only, also the 7-bit sources 17 to 20 and 22 to 25. They are never in a triple.
 * ONSET pitch: the phase increment per sample is M << e, with M = 1 << 23 | m. m is the 23 bits sent. e is 0 to 23.
   Bit 23 of the mantissa is implicit.
 * ONSET NOTE pitch: bits 15 to 9 are the semitone, 0 to 127. Bits 8 to 0 are the fraction in 1/512 semitone. The ARM
-  applies the tune before it sends, and rounds to the nearest 1/512.
+  applies the tune before it sends, and rounds to the nearest 1/512. From build 7448 the tune is the FM page Tune for
+  FM class 1 and neutral (64) for every other class ([Tune](#engine-page-knobs-at-format-minor-2)).
 * Velocity is 1 to 127. 0 is out of range.
 * Generation: 4 bits per lane.
 * A lane at or above the declared lane count is out of range.
@@ -939,7 +1264,7 @@ Class 0xC:
 | DATA BEGIN | If a descriptor for the table exists and the length equals its length, open the table. The table is invalid from this moment until an accepted DATA END. A new BEGIN discards an open table. Otherwise no effect. |
 | DATA | If the table is open and the offset is the next one expected (0, 1, 2 and so on), store the word and add it to the running sum. Otherwise no effect, and the END fails. |
 | DATA END | If the table is open, every offset from 0 to length - 1 arrived once in order and the sum matches, the table becomes valid. Otherwise it stays invalid; no old content is kept. Write the reply. Never set FAULT. |
-| QUERY | Write the reply. q 0: status (ready header word 8) and the table validity bits. q 1: the voice bitmap. q 2: the value of the source or parameter id in the argument. q 3: the state of the table in the argument. The positions and encoding of these answers are not yet decided. |
+| QUERY | Write the reply. q 0: status (ready header word 8) and the table validity bits. q 1: the voice bitmap. q 2: the value of the source or parameter id in the argument. q 3: the state of the table in the argument. The positions and encoding of these answers are not yet decided. q 4 (the factory sound of a sound slot, part p) is decided: [FM shaped sounds](#fm-shaped-sounds). |
 
 * A pending ONSET is an accepted ONSET that waits while its lane is damped.
 * Every 3.0 command handler is bounded. No command makes the engine loop over a table. DATA END compares a sum that
@@ -994,12 +1319,12 @@ ABI minor 2. QUERY and DATA END write a reply. Below minor 2 the block stays zer
 |---|---|
 | X:0x4D08 | END: the request id, written last |
 | X:0x4D09 | TAG: the QUERY code q, or 0x100 + table for a DATA END |
-| X:0x4D0A to X:0x4D0E | answer words; for DATA END, X:0x4D0A is 1 accepted or 0 not accepted; for QUERY, not yet decided |
+| X:0x4D0A to X:0x4D0E | answer words; for DATA END, X:0x4D0A is 1 accepted or 0 not accepted; for QUERY q 4, the five words of the part ([FM shaped sounds](#fm-shaped-sounds)); for q 0 to 3, not yet decided |
 | X:0x4D0F | BEGIN: the request id, written first |
 
-**QUERY answers are not yet decided.** The positions of the QUERY answers in X:0x4D0A to X:0x4D0E, the encoding of
-the table state (q 3) and the value of unused answer words are not fixed. Do not implement QUERY until they are. The
-rules below apply to DATA END now, and to QUERY when its answers are decided.
+**QUERY answers are decided for q 4 only** ([FM shaped sounds](#fm-shaped-sounds)); for q 0 to 3 they are not yet decided. The positions of the QUERY answers in X:0x4D0A to X:0x4D0E, the encoding of
+the table state (q 3) and the value of unused answer words are not fixed. Do not implement QUERY q 0 to 3 until they are; q 4 is the one exception (the FM engines of ABI 0x302 with the QUERY capability). The
+rules below apply to DATA END and QUERY q 4 now, and to QUERY q 0 to 3 when their answers are decided.
 
 Engine rules:
 
@@ -1013,7 +1338,9 @@ Engine rules:
 ARM rules:
 
 * The ARM keeps at most one reply request (QUERY or DATA END) outstanding per epoch. It publishes the next one only
-  after it has finished the previous one.
+  after it has finished the previous one. One exception: a firmware job that is dropped does not take back its
+  request, so a second request can follow while the first is still on its way (see QUERY q 4 under FM shaped
+  sounds). An engine must answer every request it reads; the ARM ignores a reply whose id it no longer waits for.
 * It reads the reply only after CONS has passed the request: for the request at sequence number i,
   1 <= (CONS - i) mod 2^24 <= (PROD - i) mod 2^24.
 * It reads in ascending order, END first and BEGIN last. It accepts the reply only if END = BEGIN = the request id.
@@ -1032,8 +1359,8 @@ One read of the 8 words takes about 0.9 ms. QUERY is a diagnostic tool, not a st
 After every epoch acknowledgement, the ARM sends:
 
 1. HELLO 0 to 3.
-2. Every wanted source. It uses PARAM3 where three adjacent 7-bit sources fit, else PARAM. Sources 14 to 21 go as
-   PARAM singles. The values of sources 16 to 21 come from the stored project values, else from the record defaults.
+2. Every wanted source. It uses PARAM3 where three adjacent 7-bit sources fit, else PARAM. Sources 14 to 21 (14 to 25
+   at format minor 2) go as PARAM singles. The values of sources 16 to 25 come from the stored project values, else from the record defaults.
 3. From ABI minor 2: every missing or invalid table that the bank file of the pack provides, one at a time: BEGIN,
    DATA in offset order, END, then it reads the reply. A REQUIRED table that fails is uploaded once more in the same
    epoch.
@@ -1086,7 +1413,7 @@ Values are 0 to 127 unless the row states otherwise.
 | 1 to 4 | 0 to 127 | 0 | main macros 2 to 5 |
 | 5 to 7 | 0 to 127 | 0 | main macros 6 to 8 |
 | 8 | 0 to 127 | 0 | sound: the Sample view slot of track 8, the validated full-width value |
-| 9 to 11 | 0 to 127 | 0 | config macros: FM page knobs 2 to 4; engine page knobs 6 to 8 with a declaration |
+| 9 to 11 | 0 to 127 | 0 | config macros: FM page knobs 2 to 4; engine page knobs 6 to 8 with a declaration (format minor 0 and 1; at minor 2 a class other than FM has no declaration) |
 | 12 | 0 to 127 | 1 | pad pressure of track 8 |
 | 13 | 0 to 16,383, PARAM only | 1 | pitch bend |
 | 14 | tempo: BPM x 16; 0 no tempo, else 320 to 4,080 (20 to 255 BPM); PARAM only | 0 | the clock of the unit |
@@ -1094,17 +1421,19 @@ Values are 0 to 127 unless the row states otherwise.
 | 16 | choice bank A, 24-bit, PARAM only | 0 | choice and toggle records |
 | 17 to 20 | 0 to 127, PARAM only | 0 | knobs 1 to 4 of the engine page (kind 4 records) |
 | 21 | choice bank B, 24-bit, PARAM only | 0 | choice and toggle records |
-| 22 to 31 | reserved | | |
+| 22 to 25 | 0 to 127, PARAM only | 0, format minor 2 | knobs 5 to 8 of the engine page (kind 4 records) |
+| 26 to 31 | reserved | | |
 | 32 to 255 | 24-bit, PARAM only | 2 | engine parameters, set by the host over SysEx (in development) |
 
 * The ids and the value encodings are in the frozen scope
   ([Versioning and compatibility](#versioning-and-compatibility)). The bindings in the last column are internal,
   except the surfaces and the placement rule of the engine controls.
-* At ABI minor 0 the firmware has 20 fixed sources: 0 to 11 and 14 to 21. Minor 1 adds 12 and 13.
+* At ABI minor 0 the firmware has 20 fixed sources: 0 to 11 and 14 to 21. Minor 1 adds 12 and 13. Format minor 2 adds 22
+  to 25 at ABI minor 0: 24 in all. A file below format minor 2 that wants one of them is refused at check 5.
 * A bank word is the OR of each field value shifted left by its offset. Bits that no record declares are 0. The ARM
   never sends a field value at or above its count.
 * Tune (knob 1 of the FM page) is part of the pitch, not a source. It has no knob on the engine page of another
-  class.
+  class, and from build 7448 it applies to FM class 1 only ([Engine page knobs at format minor 2](#engine-page-knobs-at-format-minor-2)).
 * Set bit s of +40 for each source s that the engine wants. A bit for a source that is not defined at the minor of
   the file refuses the file.
 * The labels on the unit do not change. The loader shows the source labels (tag 0x10) and the control labels (tag
@@ -1168,10 +1497,11 @@ Source 15, transport:
 |---|---|---|---|
 | ABI minor 0: sources 0 to 11 and 14 to 21 | 12 | at most 4 | 16 |
 | ABI minor 1: sources 12 and 13 added | 14 | at most 8 | 22 |
+| ABI minor 0, format minor 2: sources 0 to 11 and 14 to 25 | 16 | at most 4 | 20 |
 
 * The largest full sets in the table give this arithmetic: sources 0 to 11 take 4 PARAM3 entries, and each of
-  sources 12 to 21 takes one PARAM entry. This is not an encoding rule. At ABI minor 1, source 12 can be in a PARAM3
-  entry with base id 10. Sources 13 to 21 use PARAM singles, the 7-bit sources 17 to 20 included.
+  sources 12 to 21 (to 25 at format minor 2) takes one PARAM entry. This is not an encoding rule. At ABI minor 1, source 12 can be in a PARAM3
+  entry with base id 10. Sources 13 to 25 use PARAM singles, the 7-bit sources 17 to 20 and 22 to 25 included.
 * A source added at a later minor must keep S + L within 24.
 * An epoch change deletes the staged entries of the old epoch. The opening phase then sends every value again.
 * The ARM assigns the generation bits of an ONSET when it publishes the ONSET.
@@ -1194,8 +1524,8 @@ surface and can force a new row. They never name a pad. The firmware has no mapp
 
 | Surface | Where | When it exists |
 |---|---|---|
-| 1, Sample view of track 8 | page 1: pad rows 3 and 4; page 2: pad rows 3 and 4. Rows 1 and 2 stay the steps | when a kind 1 record or another surface 1 record exists. Page 2 exists only if a record uses it. Down shows page 2, Up shows page 1; the Down light is off on the last page |
-| 2, the engine page | page 1 of the config page, for engine classes other than FM: pad rows 1 to 4 and knobs 1 to 4 | for every loaded engine of another class; pads and knobs without a record are dark ([The config page](#engine-config-in-firmware-032)) |
+| 1, Sample view of track 8 | every page: pad rows 3 and 4. Rows 1 and 2 stay the steps | when a kind 1 record or another surface 1 record (kinds 2, 3, 7) exists. A page exists only if a record uses it: 16 sound slots take one page, so +46 sound slots open (+46 + 15) / 16 pages, at most 8. Down shows the next page, Up the previous page; the Down light is off on the last page |
+| 2, the engine page | page 1 of the config page, for engine classes other than FM: pad rows 1 to 4 and knobs 1 to 4 (knobs 1 to 8 at format minor 2) | for every loaded engine of another class; pads and knobs without a record are dark ([The config page](#engine-config-in-firmware-032)) |
 | 0, the existing macros | main macros (sources 0 to 7) and the config macros (sources 9 to 11) | always; kind 5 gives only their defaults; with +27 = 0x80 or 0x81, kind 4 declares the config macros |
 
 * With no surface 1 record and +46 = 0, the Sample view stays stock.
@@ -1203,7 +1533,7 @@ surface and can force a new row. They never name a pad. The firmware has no mapp
 
 ### Placement
 
-Only kinds 2 and 3 take pads in the placement rule. Kind 1 takes the sound slots. Kind 4 takes knobs only. Kinds 5
+Only kinds 2, 3 and 7 take pads in the placement rule. Kind 1 takes the sound slots. Kind 4 takes knobs only. Kinds 5
 and 6 take no position.
 
 Permitted rows:
@@ -1212,23 +1542,27 @@ Permitted rows:
 |---|---|---|
 | Sample view, with sounds and choices | page 1, rows 3 and 4 (16 pads) | page 2, rows 3 and 4 (16 slots) |
 | Sample view, with choices only | page 1 and page 2, four rows (32 pads) | none |
-| Sample view, with sounds only | none | page 1 and page 2, four rows (32 slots) |
+
+A step tool (kind 7) is a choice in this table.
+| Sample view, with sounds only (no choice, no toggle, no step tool) | none | pages 1 to 8, rows 3 and 4 of each page (16 slots per page, at most 128) |
 | engine page | rows 1 to 4 (32 pads) | none |
 
-For each surface, the renderer places the kind 2 and kind 3 records in record order:
+For each surface, the renderer places the kind 2, kind 3 and kind 7 records in record order:
 
-1. A field takes count pads for kind 2 and 1 pad for kind 3.
+1. A field takes count pads for kind 2 and 1 pad for kind 3 or kind 7.
 2. A field with the new row flag starts a new row, unless it already starts at pad 1 of a row.
 3. A field that does not fit in the rest of its row starts on the next row.
-4. A field that needs a row after the last permitted row refuses the file (check 17).
+4. A field that needs a row after the last permitted row refuses the file (check 17; check 24 when the field is a step tool).
 
 * Kind 1 places the sound slots left to right in their rows.
-* Kind 4 records of surface 2 go to knobs 1 to 4 of the engine page, in record order. A kind 4 record of surface 0
-  goes to the knob of its source.
+* Kind 4 records of surface 2 go to knobs 1 to 4 of the engine page, in record order, at format minor 0 and 1. At
+  format minor 2 they go to the knob of their source: 17 to 20 to knobs 1 to 4, 22 to 25 to knobs 5 to 8. A kind 4
+  record of surface 0 goes to the knob of its source.
 * Pad i of a choice field, counted from 0, sets value i.
 * Pads that no field uses are dark and have no function.
 * The firmware never scrolls, truncates or adds a page. A fifth row is refused.
-* Above 32 sound slots (ABI minor 1), the Sample view holds sound slots only. Choices then go to the engine page.
+* Above 16 sound slots, the Sample view holds sound slots only. Choices then go to the engine page. A step tool has no
+  other surface, so a file with a step tool has 16 sound slots at most (check 24).
 
 ### Lights
 
@@ -1242,9 +1576,11 @@ For each surface, the renderer places the kind 2 and kind 3 records in record or
 | toggle off | dim hue |
 | any pad of a disabled field | dark |
 | unused pad | dark |
-| knob of a kind 4 record | its hue, from off to full with the value, as the stock macro lights |
-| knob of a disabled kind 4 record; knob without a record or declaration | dark |
-| knob 5 of the engine page | dark |
+| step tool pad (kind 7) | bright hue while it is held, dim hue otherwise |
+| the 16 step pads while a tool pad is held | bright hue of the tool: a step with a note that has the property; dim hue: a step with a note without it; dark: no note |
+| knob of a kind 4 record (an engine page knob or a config macro knob); knob of the sound page that has a function | its hue, as the stock macro lights: about a tenth lit at value 0, rising to full at 127 (a knob of a short range runs over its own range) |
+| knob of a disabled kind 4 record; knob without a record or declaration; knob of the sound page that has no function | dark |
+| a knob of the engine page without a record (knob 5 at format minor 0 and 1, always) | dark |
 
 ### Input
 
@@ -1253,12 +1589,14 @@ For each surface, the renderer places the kind 2 and kind 3 records in record or
 | sound slot pad | selects the slot (source 8) and plays it; a step can take it as a sound per step |
 | choice pad i | the value of the field becomes i; no note plays; never a sound per step |
 | toggle pad | the field changes to its other value; no note plays |
+| step tool pad (kind 7), held | no note plays and nothing is edited; the step pads then show the property of the tool |
+| step pad tapped while a step tool pad is held | the tool edits the step ([Step tools at format minor 2](#step-tools-at-format-minor-2)); the tap is not a step press |
 | pad of a disabled field, unused pad | nothing |
 | Clear held + a choice or toggle pad | the field returns to its default |
 | kind 4 knob | sets its value 0 to 127; a disabled record ignores the turn |
 | Clear held + a kind 4 knob, a main macro or a config macro | the declared default of kind 4 or kind 5; without a kind 5 record for that macro, nothing changes |
 | Clear held + Tune (FM page knob 1) | Tune returns to 64 (no offset) |
-| knob 5 of the engine page, with or without Clear | nothing; the knob is dark |
+| a knob of the engine page without a record (knob 5 at format minor 0 and 1), with or without Clear | nothing; the knob is dark |
 | Shift + pad | the same as the pad |
 | busy | the Track 8 light blinks red and the edit is ignored |
 
@@ -1272,6 +1610,8 @@ For each surface, the renderer places the kind 2 and kind 3 records in record or
 
 * With declared sound slots (+46 greater than 0), source 8 stays the sound slot, 0 to +46 - 1. The engine latches
   it at ONSET. A step can lock it.
+* The Sample view shows 16 sound slots on each page. Slot n is pad (n mod 16) + 1 of page (n div 16) + 1. Pads beyond +46
+  are dark and do nothing. A selected slot above 31 is stored, sent to the engine and restored as a slot below 32 is.
 * A sound slot selects a starting sound inside the engine. It changes nothing that a pad or a knob shows. The ARM
   keeps no values per sound.
 * A choice never changes when a slot is selected. A slot never changes when a choice changes.
@@ -1285,7 +1625,7 @@ where the firmware already keeps them: the macros and the sound slot of track 8.
 
 | Item | Rule |
 |---|---|
-| entry | one per settings key: the key, bank 16, bank 21 and the values of sources 17 to 20 |
+| entry | one per settings key: the key, bank 16, bank 21 and the values of sources 17 to 20 (the EC record); the values of sources 22 to 25 are in the EK record below |
 | capacity | six engines per project |
 | order | most recently edited first |
 | eviction | the first edit of a seventh engine evicts the least recently edited entry |
@@ -1296,6 +1636,28 @@ where the firmware already keeps them: the macros and the sound slot of track 8.
 | read-only or busy project | edits are refused |
 
 * Eviction loses the saved control values of that engine for this project. A later use starts from the defaults.
+* **Knobs 5 to 8 (EK, format minor 2).** The EC record has no room for eight knobs for six engines, and it stays
+  byte for byte as in 0.3.2. The values of sources 22 to 25 go in a second record, EK, in the reserved bytes +8 to +63
+  of patch slot 7 of the project (the codec 2 slot that the FM page already uses).
+  * Layout: bytes +8, +9 are 'E', 'K'; +10 is the version 1; +11 is n, 0 to 6; then n entries of 8 bytes, a settings
+    key (u32, little-endian, nonzero, distinct) and one byte per knob 5 to 8; the rest to +63 is zero. A byte above
+    127 reads as the record default.
+  * All 56 bytes zero: no EK yet; knobs 5 to 8 are at their record defaults. Any other shape is unknown: knobs 5 to 8
+    read their defaults, their edits are refused, and the bytes are never rewritten. EC and the knobs 1 to 4 are not
+    affected.
+  * Order and eviction are those of EC: most recent first, a new key evicts the sixth. An edit of knob 5 to 8 also
+    moves the EC entry of that engine to the front, in the same staged edit, so the two records evict together on this
+    firmware. An engine gets an EK entry when one of its knobs 5 to 8 is first edited.
+  * The first EK write over an unset patch slot 7 creates its codec 2 version 3 content at the defaults, as the first
+    FM page edit does. Those slots read as the defaults already, so no value changes.
+  * A project saved by build 7448 or later and opened on 0.3.2: EC is byte for byte as 0.3.2 writes it, so engines of
+    minor 0 and 1 keep their values. EK lies in bytes of the FM codec slot that 0.3.2 preserves and never reads. The
+    minor 2 engines are refused by 0.3.2 anyway. If 0.3.2 evicts an EC entry (a seventh engine), the EK entry stays,
+    and the engine returns with its knobs 1 to 4 at the defaults and knobs 5 to 8 as saved.
+  * A project saved by 0.3.2 and opened on build 7448 or later: EC is read as before; knobs 5 to 8 start at their
+    record defaults.
+  * Status: the EK layout is read from the firmware source (`cre3settings.h`). What 0.3.2 does with the reserved bytes
+    is read from its source, not tested. Neither is verified on a unit.
 * A new project starts with the record defaults. The macros keep the stock values of a new project, unless a kind 5
   record gives their defaults. Kind 1 gives the default sound slot.
 * An engine change at a pack load selects the entry of the new key, or the defaults. Entries of other engines do not
@@ -1304,7 +1666,7 @@ where the firmware already keeps them: the macros and the sound slot of track 8.
 
 ### Settings key
 
-* Kind 6 holds the settings key. It is required when the engine has a kind 2, 3 or 4 record.
+* Kind 6 holds the settings key. It is required when the engine has a kind 2, 3 or 4 record (a kind 4 record on surface 0 needs none).
 * Choose a random 32-bit value, not 0, once per engine design.
 * Keep the key in an engine update that keeps the meaning and the offset of every field. The stored values then
   survive the update. A new body CRC or header CRC does not change the key.
@@ -1324,16 +1686,54 @@ where the firmware already keeps them: the macros and the sound slot of track 8.
 * User actions do not guarantee an off command. The ARM can cancel an ONSET that is not yet published, and a closed
   queue publishes nothing. Do not assume that every accepted ONSET gets a RELEASE.
 * Arpeggiator notes use the ordinary off. With poly off, a lane replacement also sends KILL.
+* Sequencer steps with 1 note follow the poly setting like pads and MIDI. With poly on, the off at the end of the
+  gate of a step sends RELEASE for that note, and the next step does not cut it. With poly off, the next step sends
+  KILL for the lane, as before. Steps with 2 to 4 notes replace the previous chord. When all lanes are busy, a step
+  takes the lane that the sequencer has held longest before a lane held from any other source (pad, MIDI, arp, module). An engine with 1 lane
+  receives the same commands as before in both cases.
 * The engine does not choose voices in engine ABI 3.
 
 Note commands in short:
 
 | Command | Pending ONSET of the lane | Sounding note of the lane | Generation |
 |---|---|---|---|
-| ONSET, ONSET NOTE | not defined by the ABI; the generation rule still applies | damped, then the new note starts | stored if it is the stored value plus 1; else no effect |
+| ONSET, ONSET NOTE | not defined by the ABI; the generation rule still applies; the firmware never sends it without a KILL or RELEASE before it ([Note order](#note-order)) | damped, then the new note starts | stored if it is the stored value plus 1; else no effect |
 | KILL | cancelled if the generation matches | stops quickly if the generation matches | unchanged |
 | RELEASE | cancelled if the generation matches | goes to its release if the generation matches | unchanged |
 | ALL OFF | all cancelled | all stop quickly | all set to 0 |
+
+### Note order
+
+The firmware guarantees the following order of commands to a lane. It applies to every format minor and every engine.
+No wire word and no ABI number changes. Read from the firmware source; not run on a unit.
+
+| # | Guarantee |
+|---|---|
+| N1 | When an ONSET of generation g + 1 goes to a lane whose ONSET g was sent, a KILL with generation g, a RELEASE with generation g, or an ALL OFF is sent before it |
+| N2 | A KILL that belongs to a press is sent before that press's ONSET. Between them there can be PARAM entries and RELEASE entries created before the press. They can arrive in different blocks |
+| N3 | No RELEASE with generation g is sent after the ONSET g + 1 of the same lane |
+| N4 | From N1 to N3: an ONSET onto a pending ONSET of the same lane is never sent without a KILL or RELEASE for the pending generation before it. The undefined case of the note command table does not arise from this firmware |
+
+The words of an overlapping step. Track 8, one lane, step A (generation g), then step B on the same lane. "Overlapping"
+means that the off of A comes after the on of B: the gate of A overhangs into B (sequencer), or the player holds A
+while pressing B (pads, MIDI). Square brackets mean zero or more entries; the order of everything else is promised.
+
+| Case | Words on the wire, in order | The engine reads |
+|---|---|---|
+| overlap, different pitch | KILL g, [PARAM], ONSET g + 1; later, at the off of B, RELEASE g + 1. No RELEASE g ever | a tie (slide) |
+| no overlap (the off of A first), any pitch | RELEASE g and KILL g in either order, [PARAM], ONSET g + 1 | a new note |
+| gate of exactly one step (gate 6) | as "no overlap": the off of A is handled before the on of B | a new note |
+| overlap, same pitch | an engine that declares the slide tool: nothing at the on of B; at the off of B, RELEASE g (the tie, one held note: no new ONSET, so the velocity and the PARAM snapshot of B do not apply). Every other engine: the off of A before the repeated on, as "no overlap" | a held note (slide tool); a new note (retrigger) otherwise |
+
+* KILL g, then ONSET g + 1, with no RELEASE g between ONSET g and ONSET g + 1: the lane overlapped. The engine may play
+  a tie: no damp, no new attack.
+* RELEASE g and KILL g in either order before ONSET g + 1: a new note.
+* A KILL that no ONSET follows can happen (a chord cut, a steal for another lane). The engine still stops the note.
+* The engine must not rely on KILL and ONSET arriving in the same block, or within a fixed time (N2).
+* A RELEASE dropped on a full queue makes that boundary read as an overlap (a known residual).
+* The same pitch tie ([Step tools at format minor 2](#step-tools-at-format-minor-2)) changes only the last row. The
+  recorded legato changes the gate that the recorder stores, so that playback gives the first row. Neither changes N1
+  to N4.
 
 ## Health
 
@@ -1548,6 +1948,14 @@ minor 1 ([Format version](#format-version)). This follows the rule of the frozen
 control records takes a higher format minor. Minor 0 keeps its meaning. Firmware 0.3.2 also places surface 2 on page 1
 of the config page instead of a page 4. Firmware 0.3.1 refuses a minor 1 file at check 1.
 
+Firmware build 7448 defines sources 22 to 25 on kind 4 surface 2 and check 23 at format minor 2, by the same rule.
+Minor 0 and 1 keep their meaning, with one change that applies to every format minor: the stored FM Tune applies to
+FM class 1 only ([Engine page knobs at format minor 2](#engine-page-knobs-at-format-minor-2)).
+
+Firmware build 7466 defines the step tool record (kind 7 on surface 1) and check 24 at format minor 2, by the same
+rule. The USB policy names the build in `step_tools_from_app_build`, next to `format_minor_2_from_app_build`. Minor 0
+and 1 keep their meaning.
+
 ### Frozen scope
 
 | Item | Scope |
@@ -1555,13 +1963,13 @@ of the config page instead of a page 4. Firmware 0.3.1 refuses a minor 1 file at
 | queue transport: X:0x4D00 to X:0x4D4F layout, entry words, commit rule, epoch handshake, FAULT conditions | frozen; identical to the older interface |
 | ready header words 0 to 3 and the initialization order | frozen |
 | ready header words 4 to 15, the reply block | frozen |
-| CRE3 fixed header, table descriptors and metadata rules | frozen at format minor 1; new fields only in reserved fields, defined at a higher format minor |
+| CRE3 fixed header, table descriptors and metadata rules | frozen at format minor 1; new fields only in reserved fields, defined at a higher format minor (minor 2 defines wanted bits 22 to 25) |
 | platform contract: shim vectors, accepted shim images, entry state, return rules, memory grants, stack grant G, budget E, output facts | frozen per platform id; a change of E takes a new platform id |
 | command encodings of ABI 3.0 and their required effects | frozen |
-| source ids 0 to 11 and 14 to 21 at ABI minor 0, 12 and 13 at minor 1, and their value ranges | frozen; new ids only at a higher minor |
-| control records: the byte format, the kinds, the hue ids, the surfaces and the placement rule | frozen for format minors 0 and 1; an extension needs a higher format minor, and a new source also needs a higher ABI minor |
+| source ids 0 to 11 and 14 to 21 at ABI minor 0, 12 and 13 at minor 1, 22 to 25 at format minor 2, and their value ranges | frozen; new ids only at a higher minor |
+| control records: the byte format, the kinds, the hue ids, the surfaces and the placement rule | frozen for format minors 0 and 1; minor 2 adds sources 22 to 25 on kind 4 surface 2 and the step tool record, kind 7 on surface 1 (tools 0 and 1); an extension needs a higher format minor, and a new source also needs a higher ABI minor (22 to 25 are the exception, defined at format minor 2 under ABI minor 0) |
 | minimum service per block | frozen |
-| reply protocol | frozen from ABI minor 2, after the QUERY answers are decided |
+| reply protocol | frozen from ABI minor 2 for DATA END and QUERY q 4; for QUERY q 0 to 3 after their answers are decided |
 | minor versions | additive only |
 
 ### Internal
@@ -1670,27 +2078,45 @@ is not known. The ARM promises no fixed write size and no fixed pass rate.
 | Item | Value |
 |---|---|
 | control records | 16 per engine, 8 bytes each |
-| Sample view | 32 pads; with choices and sounds, 16 choice pads and 16 sound slots |
-| engine page | 32 pads and 4 knobs |
+| Sample view | 16 pads on each of up to 8 pages; with choices (step tools included) and sounds, 16 choice pads and 16 sound slots |
+| engine page | 32 pads and 4 knobs (8 knobs at format minor 2) |
 | bank words | 2, 24 bits each, at most 16 fields in all |
-| engines with stored values per project | 6; the least recently edited entry is evicted |
+| engines with stored values per project | 6; the least recently edited entry is evicted (EC for knobs 1 to 4 and the pads, EK for knobs 5 to 8) |
 
 ### File size
 
 | Item | Value |
 |---|---|
 | USB writer staging area | 15,360 bytes for the whole file |
+| USB writer in chunks (firmware after 0.3.2) | 28,672 bytes, staged 15,104 bytes at a time |
 | largest CRE3 file over USB, H = 64 | n = 5,098 words, 15,358 bytes: 4,714 engine words |
 | largest CRE3 file over USB, H = 4,096 | n = 3,754 words: 3,370 engine words |
 | largest CRE3 file | 4,096 + 3 x 8,192 = 28,672 bytes |
 | card scan | files under 32,768 bytes |
+| card engine-verify | on 0.3.2, answers W_SIZE for a file above 15,360 bytes. That is the verify job's own limit and is not a failed install: check the file with `check3 --card` and the engine list instead. Firmware with the chunked writer verifies engine files up to 28,672 bytes |
+| public catalogue | lists rows of up to 28,672 bytes: `card_install_listed` is set in `tools/abi3_usb_policy.json`, so a row over 15,360 bytes is listed (fm.dse 3.0.1 is 25,600 bytes). Without it such rows are refused. `usb_chunked_min_app_build` does not list them; it only selects the route of a listed row (`install` is `card`, from its size): the loader offers a USB write in chunks on firmware with the chunked writer and the card-only message elsewhere |
 | card reader | the whole engine region |
 
 * The shim words count against the USB limit. The production shim adds 1,152 bytes to every engine file.
 * The USB writer accepts a file only if H + 3n is at most 15,360 bytes.
-* The FM engine 2.1.0 file is 15,329 bytes. It fits the USB writer.
-* Install a larger file with a card reader ([synth.md](synth.md#select-the-fm-engine-with-a-card-reader)). This firmware
-  has no append job for larger files.
+* The FM engine 2.1.0 file is 15,329 bytes. It fits the USB writer. The fm.dse 3.0.1 file is 25,600 bytes: it needs
+  the chunked writer or a card reader.
+* Install a larger file with a card reader ([synth.md](synth.md#select-the-fm-engine-with-a-card-reader)). The 0.3.2
+  firmware has no append job for larger files.
+* Firmware with the chunked writer (from application build `usb_chunked_min_app_build` of `tools/abi3_usb_policy.json`)
+  takes files up to 28,672 bytes over USB. `module.py card engine-put` and the web loader send such a file in chunks
+  of 15,104 bytes (cmd 10 15, then 10 16 per chunk). The unit checks each chunk as it arrives, appends it to
+  `name.dst` and reads it back, and reads `name.dst` whole for its CRC-32 before it renames it to `name.dse`. An
+  interrupted transfer leaves `name.dse` as it was. The next put or verify of that name removes the partial `name.dst`.
+  Files of at most 15,360 bytes go as before (cmd 10 0E). On older firmware the tools refuse a larger file after the
+  version query and send nothing else. On firmware with the chunked writer `card engine-verify` (cmd 10 0F) of a file
+  of 15,361 to 28,672 bytes reports its size and CRC-32; 0.3.2 refuses it as too large.
+* `python3 -I tools/engine_file.py check3 --card myeng.dse` (also `inspect3`) applies the card loader's bound of
+  28,672 bytes instead of 15,360 and adds `install` (`usb` or `card`) and `classification` to the result. A file above
+  15,360 bytes passes as "card install only"; without `--card` it is refused with a hint. Every other check is the same.
+  A catalogue entry for such a file may carry `"install": "card"` (it is derived from the size; a stated value must
+  agree). The web loader lists it as a card install and offers no USB write, unless the connected unit has the
+  chunked writer.
 
 ### Load time
 

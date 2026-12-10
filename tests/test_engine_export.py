@@ -19,6 +19,15 @@ class EngineExport(unittest.TestCase):
         self.assertTrue(set(manifest['files']) <= set(ep.ALLOW))
         self.assertIn('docs/dev/loader-scan.md', ep.ALLOW)
 
+    def test_catalogue_public_dependency_closure(self):
+        required={'tools/engine_catalogue.py','tools/engine_kind_registry.json',
+                  'tools/engine_file.py','tools/cre3_check.py','tools/abi3_usb_policy.json',
+                  'tools/dsp/abi3/sequence_warning.py','tools/dsp/abi3/seqcheck.py',
+                  'web/engines/index.json','.github/workflows/community-engine-check.yml','.github/CODEOWNERS',
+                  'tests/test_engine_catalogue.py','tests/test_cre3_host_policy.py',
+                  'CONTRIBUTING-engines.md','docs/user/engines-dev.md','docs/user/engines.md'}
+        self.assertTrue(required <= set(ep.ALLOW),sorted(required-set(ep.ALLOW)))
+
     def fixture(self, *, abi=0x207, build=0x80010000):
         data = ef.make(bytes(12), 1, build, abi, 0xFE80B6B5)
         row = dict(name='fm.dse', size=len(data), sha256=hashlib.sha256(data).hexdigest(),

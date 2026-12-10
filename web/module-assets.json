@@ -44,10 +44,16 @@
   {
     "file": "10euclid.mod",
     "legacy": "02euclid.mod",
-    "size": 11848,
-    "crc": 3273891736,
-    "sha256": "b214a506d76f4598407290875883f403a680cc29b7ff613f2e6de113294d6c7f",
+    "size": 12520,
+    "crc": 3632610766,
+    "sha256": "39c06341b4578e179f120b37fe426957e47364f8bb8c504a829897d534cd211a",
     "previous": [
+      {
+        "version": "0.3.2",
+        "size": 11848,
+        "crc": 3273891736,
+        "sha256": "b214a506d76f4598407290875883f403a680cc29b7ff613f2e6de113294d6c7f"
+      },
       {
         "version": "0.3.1",
         "size": 11776,
@@ -93,5 +99,11 @@
     "size": 1864,
     "crc": 1704705003,
     "sha256": "feaa70a5e5ccb1c22295315a911dfab7c7df76583969fa52182a4065d9a3133d"
+  },
+  {
+    "file": "19pong.mod",
+    "size": 3696,
+    "crc": 2866632394,
+    "sha256": "d3ea4b32807bc196e24810af04f28c95fd64602c3ac6c717e39f29343a202ee8"
   }
 ]

@@ -9,6 +9,7 @@
  * the A1 reservation grows by Q0_SIZE while every offset of struct a1 stays as in 7251. */
 #ifndef CORE0FEED_H
 #define CORE0FEED_H
+#include "fm3state.h"
 
 #if ENGINE_ABI3 && (!CORE0_RECOVER || !CORE0_BENCH)
 #error "ABI3 producer requires the guarded Main/bus and four-entry pacing adapters"
@@ -125,6 +126,11 @@ enum { Q_CLOSED, Q_HEADER, Q_REQ_PH, Q_OPEN, Q_RECOVER, Q_QUAR, Q_INIT, Q_INITW 
 #define DEF_EDIT        16u
 #define DEF_OFFS        32u             /* staged key offs */
 
+#if ENGINE_ABI3
+#define FM_MIRRORS f3a                    /* the block at offset 160 */
+#else
+#define FM_MIRRORS fm_want
+#endif
 struct q0 {
     uint32_t prod;                            /* mirror of PROD: the next sequence to publish */
     uint32_t cons;                            /* last CONS read (conservative within one epoch) */
@@ -154,7 +160,11 @@ struct q0 {
 #else
     uint8_t tone_ok, pad_t[3];
 #endif
+#if ENGINE_ABI3
+    struct f3b f3b;                           /* FM 3 (fm3.c): 12 bytes, the room of the six tone counters, which no CRE3 code names */
+#else
     uint16_t c_tone, c_tone_coal, c_tone_paced, c_tone_note, c_tone_purged, c_tone_wait;
+#endif
 #endif
 #if CORE0_BENCH
     /* pacing block (offset 144): pacing, bulk policy, telemetry */
@@ -170,11 +180,16 @@ struct q0 {
 #endif
 #if FM_PATCH
     /* FM latches (offset 160): PATCH_FM word1 (fm) and MOD_AD word1 (md), as sr_want / sr_iss / sr_pub */
+#if ENGINE_ABI3
+    struct f3a f3a;                           /* FM 3 (fm3.c): 23 bytes, the room of the FM latch mirrors, which no CRE3 code names */
+    uint8_t f3_spare;
+#else
     uint16_t fm_want, fm_iss, fm_pub;
     uint16_t c_fm;                            /* PATCH_FM published */
     uint32_t md_want, md_iss, md_pub;
     uint16_t c_md;                            /* MOD_AD published */
     uint16_t c_grp_eq;                        /* groups that expanded to nothing (all equal to the published values) */
+#endif
 #endif
 #if CORE0_RECOVER
     /* own reinit (offset 184; the 0xC0 block's last 8 bytes) */
@@ -213,7 +228,7 @@ struct q0 {
 };
 _Static_assert(sizeof(struct q0) <= Q0_SIZE, "Q0 block");
 #if FM_PATCH
-_Static_assert(__builtin_offsetof(struct q0, fm_want) == 160
+_Static_assert(__builtin_offsetof(struct q0, FM_MIRRORS) == 160
                && sizeof(struct q0) == (CORE0_RECOVER_TIMING ? 204 : CORE0_RECOVER ? 192 : 184),
                "FM mirrors after the pacing block (CORE0_RECOVER: + the reinit state, the 0xC0 block exactly)");
 #endif

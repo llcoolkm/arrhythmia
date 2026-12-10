@@ -24,10 +24,12 @@ source and the Python runners.
 | --- | --- |
 | `access-hook.patch` | adds an optional memory access observer and an optional per-instruction observer (interpreter only) |
 | `peripherals-open.patch` | removes `final` from the no-op peripherals class so the harness can derive from it |
+| `lab-lim.patch` | optional: the cost table charges a long absolute or long immediate move 2 cycles, as the manual does, not 3 (see below) |
 | `harness.cpp`, `CMakeLists.txt` | the harness; `DSP56300_SOURCE` points at your patched checkout |
 | `runners/abi3.py` | encoders for the engine ABI 3.0 commands (engine page: `docs/user/engines-dev.md`) |
 | `runners/rig.py` | scene, stimulus text, trace parsing, audio extraction |
 | `runners/measure.py` | the fixture and its measurements |
+| `../../unit_cycles.py` | predicted unit cycles from a trace of chosen blocks |
 
 ## Build
 
@@ -99,7 +101,19 @@ velocity, `--wav` also writes the audio.
 | `watch` | with `--watch HEXPC`: how often the program counter passed that P address, and the smallest and largest signed value of x0, x1, y0 and y1 at those moments |
 
 Cycles are the interpreter's count. They are a model, not silicon timing, and no meter or
-budget figure follows from them.
+budget figure follows from them. For a prediction of the unit's meter, trace the blocks with
+`TRACE` and run `tools/unit_cycles.py` on the trace.
+
+### The optional patch
+
+`lab-lim.patch` corrects one over-charge of the cost table: the interpreter adds both the
+long-absolute and the long-immediate extra cycle for effective address mode 110, so
+`move x:>$5306,x0` and `move #>$400000,b` cost 3 where the manual's Table A-1 gives 2. Apply it
+after the two patches above, with `patch -d $EMU/dsp56300 -p1 < tools/dsp/emulator/lab-lim.patch`,
+and build into a different directory. The default build stays unpatched so that every emulator
+figure already recorded stays comparable. `engine_cycles` of a patched build is lower by the number
+of those moves executed; `tools/unit_cycles.py` detects the patched build from the trace (the `MODEL`
+row) and predicts the same unit cycles from either build.
 
 ## What it does not do
 
@@ -112,4 +126,7 @@ budget figure follows from them.
   peripheral timing are not modelled, and the interpreter reads some multiply operands its
   own way. A pass here is not a hardware result.
 * The harness stimulus language (`harness.cpp`: LOAD, MODE, SR, CALLER, WATCH, WLOG, TRIGGER,
-  STARTUP, BLOCK, DUMP, CALL, VEC) is for tool authors; `runners/rig.py` shows its use.
+  TRACE, STARTUP, BLOCK, DUMP, CALL, VEC) is for tool authors; `runners/rig.py` shows its use.
+  `TRACE` before a `BLOCK` row logs the executed program counters of that block with the cycles
+  charged to each (`T` rows), and the run then ends with the disassembly of every executed P word
+  (`DIS` rows) and one `MODEL` row. Runs without `TRACE` write none of these rows.

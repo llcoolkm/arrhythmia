@@ -27,6 +27,14 @@
 #include "ad_life.h"                    /* every other AD profile: the original attack, 2 ms to 2 s */
 #endif
 
+#ifndef SEQ_POLY                        /* the sequencer's single-note steps follow POLY (CRE3 builds only: the ARM text of
+                                           every other profile stays what it was) */
+#define SEQ_POLY ENGINE_ABI3
+#endif
+#if SEQ_POLY && !PAD_POLY
+#error "SEQ_POLY needs PAD_POLY: the sequencer polyphony predicate sits in the PAD_POLY branch of the poly rule (no polyphony and no error otherwise)"
+#endif
+
 #define A1_MAGIC        0x31544E41u     /* "ANT1" */
 #ifdef A1_AT
 /* Arrhythmia 0.1 (SYNTH=1): devkit_abi3.c (NOTETAP) reserves the fixed block A1_AT..A1_AT + A1_SIZE below struct pg;
@@ -204,7 +212,7 @@ struct a1 {
 #endif
 #if ENGINE_ABI3
     union { struct a1q nq[NQ]; struct c3p producer; };
-    _Static_assert(sizeof(struct c3p)==384, "generic producer replaces the old 384-byte N");
+    _Static_assert(sizeof(struct c3p)==388, "generic producer replaces the old 384-byte N, plus four issued bytes of the knobs 5 to 8");
 #else
     struct a1q nq[NQ];
 #endif
@@ -225,12 +233,30 @@ struct a1 {
     uint16_t ad_want;                         /* attack | decay << 7 read from track 8's params 7 / 8 */
     uint16_t ad_iss;                          /* last issued (queued or published) */
     uint16_t ad_pub;                          /* last published = in force at the DSP once consumed */
+#if ENGINE_ABI3                               /* CRE3 builds: PATCH_AD is not issued, its last two counters (c_ad_barrier, c_ad_note) are the
+                                                 step tool state (T3, the same pitch tie) */
+    uint16_t c_ad, c_ad_coal, c_ad_wait, c_ad_paced, c_ad_purged;
+    uint16_t tie;                             /* T3: bits 0..7 the router note of the sequencer step now in its player call, bit 8
+                                                 armed (the step is a candidate), bit 9 its retrigger off was swallowed,
+                                                 bit 10 alone: that off had no on, tie_flush releases the note */
+    uint8_t tp;                               /* T3: pattern << 5 | step of the last sequencer step played */
+#if BOOT_PULSE
+    uint8_t bp_k;                             /* boot pulse: bit 7 on, bits 0..5 pads loaded (the spare byte) */
+#else
+    uint8_t tx;                               /* spare */
+#endif
+#else
     uint16_t c_ad, c_ad_coal, c_ad_wait, c_ad_paced, c_ad_purged, c_ad_barrier;
     uint16_t c_ad_note;                       /* PATCH_AD issued ahead of a note inside the pacing window */
+#endif
     uint8_t ad_ok;                            /* ad_at valid (an issue since the last DSP load) */
     uint8_t cg;                               /* STEP_CHORDS: the record accumulator's project (tm gen, low byte) */
 #if BOOT_PULSE
+#if ENGINE_ABI3
+    uint16_t bp_t;                            /* boot pulse: start tick, low 16 bits (bp_k above holds the rest) */
+#else
     uint32_t bp;                              /* boot pulse: bit 31 on, bits 16..23 pads loaded, bits 0..15 start tick */
+#endif
 #endif
 #endif
 };
@@ -796,11 +822,11 @@ static uint32_t voice_onset_room(struct a1 *a,uint32_t voices)
 {
     ad_drain(a);
     if (!a->producer.open || a->producer.resync || voices>a->producer.lanes) return 0;
-    uint32_t values[22], changed=0;
+    uint32_t values[26], changed=0;
     q0_abi3_sources(a,values);
-    for (uint32_t id=0;id<22;id++) if ((a->producer.wanted&(1u<<id)) &&
-        (!(a->producer.valid&(1u<<id)) || a->producer.issued[id]!=values[id] || (id==15 && a->producer.transport_pending))) changed|=1u<<id;
-    struct c3p_entry entries[12]; uint32_t n=c3p_parameters(entries,changed,values);
+    for (uint32_t id=0;id<26;id++) if ((a->producer.wanted&(1u<<id)) &&
+        (!(a->producer.valid&(1u<<id)) || c3p_issued(&a->producer,id)!=values[id] || (id==15 && a->producer.transport_pending))) changed|=1u<<id;
+    struct c3p_entry entries[16]; uint32_t n=c3p_parameters(entries,changed,values);
     return c3p_values_ok(&a->producer,values) && n+voices<=24 && a->producer.count+n+voices<=NQ;
 }
 #else
@@ -827,7 +853,7 @@ static uint32_t voice_onset_room(struct a1 *a, uint32_t nvoices)
 #if ENGINE_ABI3
 static void voice_emit_onset_t(struct a1 *a,uint32_t mask,const uint8_t *notes,uint32_t velocity,uint32_t tune)
 {
-    uint32_t values[22], count=0; struct c3p_note onset[4];
+    uint32_t values[26], count=0; struct c3p_note onset[4];
     q0_abi3_sources(a,values);
     for (uint32_t lane=0;lane<a->producer.lanes;lane++) if (mask&(1u<<lane)) {
         uint32_t pitch=vc_tune_pitch(notes[lane],tune);
@@ -1062,7 +1088,7 @@ static void ad_service(struct a1 *a, uint32_t want, uint32_t mode)
 static void ad_barrier(struct a1 *a)
 {
     if (!a->producer.open || a->producer.resync) return;
-    uint32_t values[22]; q0_abi3_sources(a,values);
+    uint32_t values[26]; q0_abi3_sources(a,values);
     if (!c3p_press(&a->producer,values,0,0)) c3p_latch(&a->producer);
     q0_abi3_sync(a);
 }
@@ -1484,6 +1510,11 @@ uint64_t hook_kb_new(uint32_t kb, uint32_t b, uint32_t c, uint32_t d)
     return r;
 }
 
+#define Q0_UI_MAGIC    0x51554946u                 /* 'QUIF': far_q0_telem stores an observed UI frame (twin only) */
+#define SV_SOUND_MAGIC 0x38385653u                 /* 'SV88': far_q0_telem runs a sound-per-step operation (sv_sound_far) */
+#define SV_SOUND_DOWN  0u                          /* sv_sound_far ops: a sound pad's preview starts, */
+#define SV_SOUND_UP    1u                          /* it ends, */
+#define SV_SOUND_STEP  2u                          /* a step pad is pressed during it */
 #if STEP_CHORDS
 /* The far blob (tools/farblob.py): table function i, only if the header is the one this build was made with. */
 #ifndef FAR_AT
@@ -1657,7 +1688,8 @@ uint32_t far_cre3_controls(uint32_t facts,uint32_t zero,uint32_t zero2,uint32_t 
 #else
 static uint32_t cre3_controls(const struct cre3_facts *f)
 {
-    return far_call(FAR_CRE3_CONTROLS,(uint32_t)f,0,0,0)==1?0:17;
+    uint32_t r=far_call(FAR_CRE3_CONTROLS,(uint32_t)f,0,0,0);   /* the far function answers its check number plus one */
+    return r?r-1:17;                                            /* zero is a bridge refusal */
 }
 #endif
 #endif
@@ -1669,14 +1701,73 @@ static uint32_t cre3_controls(const struct cre3_facts *f)
 #define Q0_TELEM_REQUEST_LEN 10u
 #endif
 #if FAR_PART
+#if ABI3_QUEUE_TRACE
+/* Bounded observed-frame fingerprints, not a claim that native code wrote every pad. Header stays in the former 132-byte event
+ * allocation; counters wrap 16 bit. Called through far_q0_telem (Q0_UI_MAGIC) from q0_ui_frame in arrhythmia.c. */
+static void q0_ui_frame_store(uint32_t writer,uint32_t buffer,uint32_t meta)
+{
+    struct state *s=region(); if(!s || writer<1 || writer>4 || buffer<SRAM_START || buffer>SRAM_END-LEDS)return;
+    uint32_t h=2166136261u; const uint8_t *map=pad_leds(); volatile uint8_t *b=(volatile uint8_t *)buffer;
+    for(uint32_t i=0;i<96;i++)h=(h^b[map[i]])*16777619u;
+    uint32_t pm; __asm__ volatile("mrs %0,primask\ncpsid i":"=r"(pm)::"memory");
+    uint32_t old=s->ev[7+writer]; s->ev[7+writer]=((old+1)&65535u)|((writer==4 ? ((old>>16)+(meta==2)) : h)<<16);
+    s->ev[12]=writer|((meta&255u)<<8)|((uint32_t)PG->open<<16)|((uint32_t)PG->view<<24);
+    s->ev[14]=h;s->ev[15]=TICK(); /* ev[13]: the 0F v7 pass counters (hook_frame, hook_main) */
+    __asm__ volatile("msr primask,%0"::"r"(pm):"memory");
+}
+#endif
+#if ENGINE_ABI3
+/* Sound per step (issue 188). The cursor cell of track 8's steps view (+ 0x64, the Sample view's + 0x3C) holds in element 0 the
+ * slot of the sample pad held (0xFF none) and in element 1 the step pad held (0xFF none). Its stock observer is the step entry
+ * with a sample (W3 and W3a): a step pad pressed while element 0 holds a slot, or element 0 set while
+ * a step pad is held, puts the slot into the step's byte 5 (an empty step gets a note first; a step that holds the slot already
+ * is removed) and keeps the step pad's release from toggling the step. The stock press of a sample pad sets element 0 and its
+ * release clears it; an engine sound pad's preview does the same with its sound: op SV_SOUND_DOWN sets it, SV_SOUND_UP clears it.
+ * The stock entry leaves the track's selected sound (the base) as it was (a sample pad's slot becomes the base on a tap only),
+ * but the press of an engine sound pad made its sound the base at once (hook_sv_press). With a step pad held at that press
+ * (SV_SOUND_DOWN), or a step pad pressed during the preview (SV_SOUND_STEP, from hook_pad), the base bound before the press goes
+ * back: it is still in the selection cache `cache`, since abi3_sample_sync waits while a preview is held. The cleared cache has
+ * the first Main pass after the release bind the live parameter to it again. SV_SOUND_DOWN and SV_SOUND_STEP act only while a
+ * preview runs (PG->sv_in bit 6 alone), so a refused audition holds no sound. Main and UI task (the callers' contexts). */
+#define SV_STEPS_AT(grid) rw((grid)+0x74u+4u*A1_T)   /* track 8's steps view in the grid (vtable 0x080682CC) */
+__attribute__((noinline)) static uint32_t sv_sound_far(uint32_t op,uint32_t sound,uint8_t *cache)
+{
+    if(op!=SV_SOUND_UP && (PG->sv_in&0x60u)!=0x40u)return 1;     /* no preview (a refused audition, a tool or no pad) */
+    uint32_t root=rw(BTN_CELL+4),holder=in_sram(root,4)?rw(root):0;
+    uint32_t grid=in_sram(holder,0x40)?rw(holder+0x3C):0,v=in_sram(grid,0x1BC)?SV_STEPS_AT(grid):0;
+    if(!in_sram(v,0x70) || rw(v)!=0x080682CCu)return 1;
+    uint32_t c=rw(v+0x64),base=rw(v+0x58);         /* the cursor; the base cell (the Sample view's + 0x28) */
+    if(!in_sram(c,0x14) || !in_sram(base,0x14))return 1;
+    if(op!=SV_SOUND_STEP && *(volatile uint8_t *)obs_el(c,0)!=sound) {
+        *(volatile uint8_t *)OBS_SETP(c,0)=(uint8_t)sound;
+        NOTIFY(c);
+    }
+    if(op==SV_SOUND_UP || *(volatile uint8_t *)obs_el(c,0)==0xFFu || !(*cache&128u) ||
+       (op==SV_SOUND_DOWN && *(volatile uint8_t *)obs_el(c,1)==0xFFu))return 1;
+    if(*(volatile uint8_t *)obs_el(base,0)!=(*cache&127u)) {
+        *(volatile uint8_t *)OBS_SETP(base,0)=(uint8_t)(*cache&127u);
+        NOTIFY(base);
+    }
+    *cache=0;
+    return 1;
+}
+#endif
 /* Same Main-task query behavior; the Far table owns a precise fn4_t ABI. */
 uint32_t far_q0_telem(uint32_t message,uint32_t len,uint32_t zero,uint32_t zero2)
 {
 #if ABI3_QUEUE_TRACE
+    if (zero==Q0_UI_MAGIC) {
+        q0_ui_frame_store(message,len,zero2);
+        return 1;
+    }
     if (zero==0x51545243u && !zero2) {
         q0_trace_store(message,len);
         return 1;
     }
+#endif
+#if ENGINE_ABI3
+    if (zero==SV_SOUND_MAGIC)
+        return sv_sound_far(message,len,(uint8_t *)zero2);
 #endif
     if (len!=Q0_TELEM_REQUEST_LEN || zero || zero2) return 0;
     q0_telem((const uint8_t *)message,len);
@@ -1722,19 +1813,32 @@ static void pg_frame(struct state *s, uint32_t *src, uint32_t flag)
  * the UI task draws (hook_frame) into the module LED buffer, which is otherwise unused in mode 0. The power symbol
  * (storage wait), SysEx transfers (+5 = 1) and the firmware update displays are never drawn over. */
 #define BP_ON           (1u << 31)
+#if ENGINE_ABI3
+/* CRE3 builds keep the state in three bytes (bp_k, bp_t; the A1 block has no room for a word): BP_GET and BP_SET
+ * pack them into the word far_pulse takes */
+#define BP_GET(a)       (((uint32_t)(a)->bp_k & 0x80u) << 24 | ((uint32_t)(a)->bp_k & 0x3Fu) << 16 | (a)->bp_t)
+#define BP_SET(a, v)    ((a)->bp_k = (uint8_t)((v) >> 24 & 0x80u | (v) >> 16 & 0x3Fu), (a)->bp_t = (uint16_t)(v))
+#define BP_LIVE(a)      ((a)->bp_k & 0x80u)
+#define BP_CLEAR(a)     ((a)->bp_k = 0)               /* one store: no frame sees a live head at a stale column */
+#else
+#define BP_GET(a)       ((a)->bp)
+#define BP_SET(a, v)    ((a)->bp = (v))
+#define BP_LIVE(a)      ((a)->bp & BP_ON)
+#define BP_CLEAR(a)     ((a)->bp = 0)
+#endif
 #define BP_COL_MS       110u
 #define BP_DIM          24u
 static uint32_t bp_on(void)
 {
     struct a1 *a = a1();
-    return a && (a->bp & BP_ON);
+    return a && BP_LIVE(a);
 }
 
 /* hook_frame (UI task, under the suspension): s->leds = the pulse frame; 0 if the far blob is absent */
 static uint32_t bp_leds(struct state *s)
 {
     struct a1 *a = a1();
-    return a ? far_call(FAR_PULSE, (uint32_t)s, a->bp, TICK(), 0) : 0;
+    return a ? far_call(FAR_PULSE, (uint32_t)s, BP_GET(a), TICK(), 0) : 0;
 }
 
 #if FAR_PART
@@ -1746,7 +1850,9 @@ uint32_t hook_pb_draw(uint32_t o, uint32_t i, uint32_t n, uint32_t d)
     struct a1 *a = a1();
     if (a && !*(volatile uint8_t *)(o + 5u) && (n >> 5)) {
         uint32_t k = i / (n >> 5);
-        a->bp = (a->bp & BP_ON ? a->bp & 0xFFFFu : TICK() & 0xFFFFu) | (k < 32u ? k : 32u) << 16 | BP_ON;
+        uint32_t v = BP_GET(a);
+        v = (v & BP_ON ? v & 0xFFFFu : TICK() & 0xFFFFu) | (k < 32u ? k : 32u) << 16 | BP_ON;
+        BP_SET(a, v);
     }
     return PB_DRAW(o, i, n, d);
 }
@@ -1754,8 +1860,8 @@ uint32_t hook_pb_draw(uint32_t o, uint32_t i, uint32_t n, uint32_t d)
 uint32_t hook_pb_end(uint32_t o, uint32_t b, uint32_t c, uint32_t d)
 {
     struct a1 *a = a1();
-    if (a && !*(volatile uint8_t *)(o + 5u))
-        a->bp = 0;
+    if (a)
+        BP_CLEAR(a);
     return PB_END(o, b, c, d);
 }
 
@@ -1785,7 +1891,7 @@ uint32_t far_pulse(uint32_t sp, uint32_t bp, uint32_t now, uint32_t d)
     for (uint32_t k = 0; k < done && k < 32u; k++)
         pad_rgb(s, t, k, 0, BP_DIM, 0);
     for (uint32_t a = 0; a < 7u && a <= c; a++) {
-        uint32_t lv = (uint32_t)(0x596A7E96B3D5FEull >> 8u * a) & 0xFFu;
+        uint32_t lv = (a < 4u ? 0x96B3D5FEu : 0x596A7Eu) >> 8u * (a & 3u) & 0xFFu;      /* the same seven levels without a 64-bit shift */
         uint32_t r1 = bp_row(c - a), r0 = c > a ? bp_row(c - a - 1u) : r1, col = (x - a) & 7u;
         for (uint32_t r = r0 < r1 ? r0 : r1; r <= (r0 < r1 ? r1 : r0); r++)
             pad_rgb(s, t, r * 8u + col, (uint8_t)lv, 0, 0);
@@ -1827,6 +1933,28 @@ __attribute__((noinline)) static struct tm *ch_tm(void)
     return a8() && t && t->store ? t : 0;
 }
 #define CH_A1           ((struct a1 *)A1_AT)        /* after ch_tm() */
+
+/* The step tools of the resident engine file (format minor 2, kind 7): bit 0 accent, bit 1 slide; bit 2 when the engine has no
+ * chords (engctl_chords: a class other than FM class 1, or +27 without bit 0), set only with a tool. 0 for every engine without
+ * a tool record, so the same pitch tie, the recorded legato and the cut of the step chord entry below leave the behaviour of every
+ * minor 0 and 1 file and of every file without tool records unchanged (not the code: for such a file hook_rec_on still clears
+ * bit 30 of the new entry, hook_seqstep still runs ch_tools and writes a->tp, and two hook frames are larger). The facts are the resident ones (abi3_resident_facts in the main
+ * pass: the candidate equals the resident), read here without the main pass. */
+#if ENGINE_ABI3 && ABI3_FAR_MORE
+__attribute__((noinline)) static uint32_t ch_tools(struct a1 *a)
+{
+    const struct cre3l_state *s = (const struct cre3l_state *)CRE3L_STATE_AT;
+    uint32_t m = 0;
+    if (!a->eng || !s->candidate_valid || !s->resident_valid || !cre3l_equal(&s->candidate, &s->resident))
+        return 0;
+    for (uint32_t i = 0; i < s->facts.h[26]; i++)
+        if (s->facts.controls[8 * i] == 0x17u)
+            m |= 1u << (s->facts.controls[8 * i + 1] & 1u);
+    return m && (s->facts.h[24] != 1 || (s->facts.h[27] && !(s->facts.h[27] & 1u))) ? m | 4u : m;
+}
+#else
+#define ch_tools(a)     0u
+#endif
 
 /* The one validity rule of the shape table, for the reader (ch_notes) and the writer (ch_edit_cb): 'C' 'H' CH_VER,
  * count <= 31, and each of the count shapes is 1 to 3 strictly ascending offsets in 1..96, then zeros. */
@@ -1924,8 +2052,9 @@ uint32_t hook_se(uint32_t h, uint32_t note, uint32_t c, uint32_t d)
     uint32_t r, s;
     volatile uint8_t *w6;
     struct a1 *a = CH_A1;
-    if ((s = ch_held(h, &r, &w6)) > 31u)
-        return SE_ORIG(h, note, c, d);        /* an empty step: stock creates it with this root */
+    if ((s = ch_held(h, &r, &w6)) > 31u || (ch_tools(a) & 4u))
+        return SE_ORIG(h, note, c, d);        /* an empty step: stock creates it with this root; an engine with step tools and
+                                                 without chords: the key is the step's note, as on stock (T6) */
     uint8_t x[4];
     uint32_t n = ch_notes(r, *w6 >> 1 & 31u, x), i = 1, arg = 0, key = 0;
     while (i < n && x[i] != note)
@@ -2035,6 +2164,44 @@ uint32_t hook_nv_obs8(uint32_t h, uint32_t c, uint32_t bits, uint32_t d)
     return x;
 }
 
+#if ENGINE_ABI3
+#if ARP
+static uint32_t arp_is_on(void);              /* arp.c */
+#else
+#define arp_is_on()     0u
+#endif
+
+/* T3, the same pitch tie. The stock player sends a note's off before its repeated on exactly when the note is still sounding
+ * (measured on the stock player: with gate 6 the off comes at the pulse, before this call; with gate 7 and 12 inside it).
+ * So a step with the pitch of the one before it, in another step (a ratchet stays a retrigger), whose retrigger off arrives
+ * inside SEQ_ORIG, is a tie: hook_roff and hook_ron (tie_take) swallow that one off and that one on for the tap, the stock
+ * legs (MIDI out, LEDs) still go, the engine keeps holding one note and the off of this step releases it later. Only for an
+ * engine with a slide tool (ch_tools), a plain one note step and no arpeggiator. */
+uint64_t hook_seqstep(uint32_t pl, uint32_t pat, uint32_t st, uint32_t ms)
+{
+    struct tm *t = ch_tm();
+    uint32_t e = t ? t->store + CH_EL8 : 0;
+    struct a1 *a = CH_A1;
+    if (e && rw(pl + 0x50) == e && st < 32u) {
+        const volatile uint8_t *b = (const volatile uint8_t *)(e + (uint32_t)(int32_t)(int16_t)pat * 0xA28u + st * 8u);
+        uint32_t pos = ((uint32_t)pat & 7u) << 5 | st, play = *(volatile uint8_t *)(pl + 0x14Cu) >> (ms & 7u) & 1u;
+        a->sk = b[6] >> 1 & 31u;
+        a->sr = 0;
+        if (play && !a->sk && a->tp != pos && !(a->tie & 0x400u) && (ch_tools(a) & 2u) && !arp_is_on())
+            a->tie = (uint16_t)(0x100u | (*b ? *b : 0x30u));
+        uint64_t r = SEQ_ORIG(pl, pat, st, ms);
+        a->sk = 0;
+        if ((a->tie & 0x300u) == 0x300u)      /* the off was taken and its on never came: the note is released by tie_flush (main) */
+            a->tie = (uint16_t)(0x400u | (a->tie & 0xFFu));
+        else if (!(a->tie & 0x400u))
+            a->tie = 0;
+        if (play)
+            a->tp = (uint8_t)pos;
+        return r;
+    }
+    return SEQ_ORIG(pl, pat, st, ms);
+}
+#else
 uint64_t hook_seqstep(uint32_t pl, uint32_t pat, uint32_t st, uint32_t ms)
 {
     struct tm *t = ch_tm();
@@ -2049,6 +2216,7 @@ uint64_t hook_seqstep(uint32_t pl, uint32_t pat, uint32_t st, uint32_t ms)
     }
     return SEQ_ORIG(pl, pat, st, ms);
 }
+#endif
 
 static int32_t setting(uint32_t off);
 
@@ -2115,10 +2283,32 @@ static uint64_t ch_flush(uint32_t rec, uint32_t t, uint32_t d)
     return REC_REL(rec, t, c->note[(c->n & 7u) - 1u], d);
 }
 
+/* T4, the recorded legato. A note pressed while the one before it is still held overlaps it (the stock records the earlier
+ * note at its own release, from its own press: a short overlap rounds to gate 6 and plays as a new note). Entry bit 30 (free
+ * in the stock entry: its elapsed time takes bits 16..26 only, the microstep 27..29) marks the earlier note; at its release
+ * ch_rec_off lengthens the held time to the least gate that overhangs the next step, t(P) = 6 + ceil(6 / P) microsteps. */
+#define CH_LEGATO       (1u << 30)
+
+/* A note-on of track 8's recorder (ch_rec8): T4 (an engine with a slide tool and no chords) marks the held note before it, and
+ * the new note's own entry never keeps an old mark; 1 for T6, an engine with step tools and no chords: no chord is accumulated. */
+#if ENGINE_ABI3 && ABI3_FAR_MORE
+__attribute__((noinline)) static uint32_t ch_rec_tools(uint32_t rec, uint32_t note)
+{
+    uint32_t tools = ch_tools(CH_A1), cur = *(volatile uint8_t *)(rec + 0x60);
+    if (note < 0x8Cu && (*(volatile uint32_t *)(rec + 0x64u + 4u * note) & CH_LEGATO))
+        *(volatile uint32_t *)(rec + 0x64u + 4u * note) &= ~CH_LEGATO;
+    if (cur && cur < 0x8Cu && cur != note && (tools & 6u) == 6u && (*(volatile uint32_t *)(rec + 0x64u + 4u * cur) & 1u))
+        *(volatile uint32_t *)(rec + 0x64u + 4u * cur) |= CH_LEGATO;
+    return (tools & 4u);
+}
+#else
+#define ch_rec_tools(rec, note) 0u
+#endif
+
 uint64_t hook_rec_on(uint32_t rec, uint32_t pat, uint32_t step, int32_t off, uint32_t t, uint32_t note, uint32_t vel)
 {
     volatile struct chacc *c = CH_ACC;
-    if (ch_rec8(rec)) {
+    if (ch_rec8(rec) && !ch_rec_tools(rec, note)) {
         uint32_t n = ch_acc(rec), i = 0, dt = (t - c->t) & 0x7FFu;
         if (n && (c->n & CH_PEND)) {          /* a new note-on ends the waiting chord */
             ch_flush(rec, t, 0);
@@ -2167,6 +2357,20 @@ static uint64_t ch_rec_off(uint32_t rec, uint32_t note, uint32_t now, uint32_t d
     volatile uint32_t *w = (volatile uint32_t *)(rec + 0x64u + 4u * note);
     if (!ch_rec8(rec) || note >= 0x8Cu || !(*w & 1u))
         return REC_OFF(rec, note, now, d);    /* not track 8, or no step write */
+#if ENGINE_ABI3 && ABI3_FAR_MORE
+    uint32_t tools = ch_tools(CH_A1);
+    if (*w & CH_LEGATO) {                     /* T4: p = the pulses of a step (stock table 0x08068D9C), least = ceil(t(p) p / 6) pulses */
+        uint32_t p = rw(0x08068D9Cu + 4u * (*(volatile uint8_t *)(rw(rec + 0x50) + ((*w >> 6 & 7u) * 0xA28u) + 0x102u) & 7u));
+        uint32_t least = ((6u + (5u + p) / p) * p + 5u) / 6u, held = (now - (*w >> 16)) & 0x7FFu;
+        *w &= ~CH_LEGATO;
+        if (held < least && (tools & 6u) == 6u)
+            now += least - held;              /* the elapsed time the stock turns into the gate: at least t(P) */
+    }
+    if (tools & 4u) {                         /* T6: no chord for this engine: the stock single note */
+        c->n = 0;
+        return REC_OFF(rec, note, now, d);
+    }
+#endif
     uint32_t pos = (*w >> 6 & 7u) << 5 | (*w & 0x3Fu) >> 1, n = ch_acc(rec), key = 0, lo = note, arg = 0;
     uint8_t x[4];
     if (n >= 2u && c->pos == pos && c->note[n - 1] == note && setting(SR_NPP) < 2) {
@@ -2375,20 +2579,33 @@ uint32_t hook_sv_selected_page(uint32_t controller,uint32_t b,uint32_t c,uint32_
     if(controller && controller==abi3_sample_controller() && sv_engine_pages())return 0;
     return ((fn4_t)0x08057AA5u)(controller,b,c,d);
 }
+/* Sound per step (issue 188): a step entry with an engine sound pad, as the stock one with a sample pad. The body is in the far
+ * blob (sv_sound_far, through the FAR_Q0_TELEM entry), so the test twin keeps its main region for the gate. A profile without
+ * the far telemetry entry enters no step with a sound pad (the production image and its test twin have the entry). */
+#if ABI3_FAR_TELEM
+__attribute__((noinline)) static void sv_sound(uint32_t op,uint32_t sound)
+{ (void)far_call(FAR_Q0_TELEM,op,sound,SV_SOUND_MAGIC,(uint32_t)abi3_sample_sound_cache()); }
+#else
+static void sv_sound(uint32_t op,uint32_t sound){(void)op;(void)sound;}
+#endif
 /* One explicit preview, using spare sv_in bits: bit6 active, bits1..4
- * physical pad. Bits7/0 remain binding/front flags. No native pending slot or
+ * physical pad. Bits7/0 remain binding/front flags. A held step tool pad (format minor 2, kind 7) uses bit5 with the same
+ * pad bits and takes bit6 as its tool (0 accent, 1 slide): bit6 alone is a preview, bit5 and bit6 a held slide tool. No native pending slot or
  * hold timer participates; the SDK note queue preserves an off even when full. */
 static void abi3_sample_stop(void)
 {
     SUSPEND_ALL();
-    if(PG->sv_in&0x40u)(void)host_note(A1_T,60,0);
+    uint32_t was=(PG->sv_in&0x60u)==0x40u;
+    if(was)(void)host_note(A1_T,60,0);
     PG->sv_in&=0x81u;
     RESUME_ALL();
+    if(was)sv_sound(SV_SOUND_UP,0xFFu);       /* the preview's sound pad is no longer held for a step entry */
 }
 static void abi3_sample_audition(uint32_t pad,uint32_t velocity,uint32_t sound)
 {
     SUSPEND_ALL();
-    if(PG->sv_in&0x40u)(void)host_note(A1_T,60,0);
+    uint32_t was=(PG->sv_in&0x60u)==0x40u;
+    if(was)(void)host_note(A1_T,60,0);
     PG->sv_in&=0x81u;
     velocity&=127u;
     /* The queued parameter preserves this press's sound even when another
@@ -2397,6 +2614,7 @@ static void abi3_sample_audition(uint32_t pad,uint32_t velocity,uint32_t sound)
         PG->sv_in|=(uint8_t)(0x40u|((pad&15u)<<1));
     else engctl_feedback(TS_BUSY);
     RESUME_ALL();
+    if(was)sv_sound(SV_SOUND_UP,0xFFu);
 }
 static void abi3_sample_selected(uint32_t view,uint32_t sound)
 {
@@ -2408,7 +2626,11 @@ static void abi3_sample_selected(uint32_t view,uint32_t sound)
 }
 /* Main owns selection reconciliation for publish/project bind and MIDI.
  * The existing CD3 reserved byte caches one valid7-bit sound. No per-frame
- * notification or controller-page write is made here. */
+ * notification or controller-page write is made here.
+ * Once bound, the base (the store byte, which follows the selected cell) is followed, never the live parameter: every stock
+ * writer of a selection writes the base (a pad, CC 8, a project load), while a played step's flip (step byte 5) writes the live
+ * parameter only. A flip must not become the base: steps without a flip play the base, and a save stores it (issue 188). While
+ * a preview is held nothing is reconciled: its press may still turn out to be a step entry (sv_sound_far). */
 static void abi3_sample_sync(void)
 {
     if(!abi3_main_context())return;
@@ -2417,17 +2639,14 @@ static void abi3_sample_sync(void)
     struct state *s=region();struct tm *t=tm();uint8_t *cache=abi3_sample_sound_cache();
     if(!a || !A_ENG(a) || !f || !f->h[46] || !s || !t ||
        !t->P || !t->store || store_of(t->P)!=t->store || phase(t->P)!=0 ||
-       (s->tok&TOK_CONTENT) || !q0_abi3_user_ready(a))goto done;
+       (s->tok&TOK_CONTENT) || !q0_abi3_user_ready(a) || (PG->sv_in&0x60u)==0x40u)goto done;
     uint32_t ch=pl_channel(rw(PL_R_CELL),A1_T),g=group(A1_T);
     if(!ch || !g)goto done;
-    uint32_t live=PL_GET(ch,0),want=live<f->h[46]?live:0;
-    if(!(*cache&128u)) {
-        uint32_t saved=*(volatile uint8_t *)(t->store+SV_BASE_AT+A1_T);
-        /* FF is the stock unset-base sentinel: after the completed project
-         * refresh, the checked live group then supplies the project value. */
-        want=saved<f->h[46]?saved:(saved==255u && live<f->h[46]?live:0);
-    }
-    if((*cache&128u) && (*cache&127u)==want && live==want)goto done;
+    uint32_t live=PL_GET(ch,0),saved=*(volatile uint8_t *)(t->store+SV_BASE_AT+A1_T);
+    /* FF is the stock unset-base sentinel: after the completed project
+     * refresh, the checked live group then supplies the project value. */
+    uint32_t want=saved<f->h[46]?saved:(saved==255u && live<f->h[46]?live:0);
+    if((*cache&128u) && (saved==255u || (*cache&127u)==want))goto done;
     *cache=(uint8_t)(128u|want); /* before synchronous native notifications */
     if(live!=want)PARAM_SET(g,0,want);
     if(PL_GET(ch,0)!=want){*cache=0;goto done;}
@@ -2577,7 +2796,7 @@ __attribute__((noinline)) static void sv_entry(void)
     if (entry) {
         sv_dark(view);
 #if ENGINE_ABI3 && !FAR_PART
-        g->sv_in = (uint8_t)((g->sv_in&0x5Eu)|0x81u);
+        g->sv_in = (uint8_t)((g->sv_in&0x7Eu)|0x81u);   /* a preview or a held step tool pad pressed before this pass is kept */
 #else
         g->sv_in = 1;
 #endif
@@ -2606,18 +2825,65 @@ __attribute__((noinline)) static void sv_entry(void)
 }
 
 #if ENGINE_ABI3 && !FAR_PART
+/* ---- Step tools (format minor 2, kind 7): hold a tool pad, tap steps -------------------------------------------------
+ * The 16 step pads of the Sample view are a stock view of their own (vtable SV_STEPS_VT, one per track in the grid at + 0x74 + 4 t).
+ * Its cells are the track editor's: + 0xC the packed step mirror A (words 0..7 velocity, 16..23 microstep mask, 4 steps a word),
+ * + 0x10 the mirror B (words 8..15 gate), + 0x14 the pattern settings (element 1: the sync rate index), + 0x60 the 1-16 / 17-32
+ * half. A write to a mirror and its notify make the stock observer write all 32 steps of the edit pattern back, so an edit shows
+ * in the Velocity and Gate views and saves and copies as any step edit.
+ * Accent: a step has it when its velocity is at least 100; a tap makes the velocity 127 below that, else 96 (the stock entry
+ * velocity). Slide: a step slides when its note outlasts the next step, floor(P gate / 6) > P, P the pulses of a step; a tap
+ * makes the gate max(gate + 6, t(P)), t(P) = 6 + ceil(6 / P) the least gate that slides, or a plain 6 when it slides now (the
+ * lossy toggle: the gate it had is not kept). A step without a note is not changed (the tap is consumed). */
+#define SV_STEPS_VT     0x080682CCu
+#define SV_RATES        0x08068D9Cu         /* pulses of a step by sync rate index (stock table, 8 words) */
+static uint32_t sv_steps(void)
+{
+    uint32_t root=rw(BTN_CELL+4),holder=in_sram(root,4)?rw(root):0;
+    uint32_t grid=in_sram(holder,0x40)?rw(holder+0x3C):0,v=in_sram(grid,0x1BC)?rw(grid+0x74u+4u*A1_T):0;
+    return in_sram(v,0x70) && rw(v)==SV_STEPS_VT?v:0;
+}
+/* Byte (step & 3) of word w of the mirror cell m. */
+static volatile uint8_t *sv_sb(uint32_t m,uint32_t w,uint32_t step)
+{return (volatile uint8_t *)obs_el(m,w)+(step&3u);}
+static uint32_t sv_pulses(uint32_t v)
+{return rw(SV_RATES+4u*(*(volatile uint8_t *)obs_el(rw(v+0x14),1)&7u));}
+/* 0: no note on the step, 1: a note, 2: a note with the property of the tool (0 accent, 1 slide). */
+static uint32_t sv_tool_state(uint32_t v,uint32_t tool,uint32_t step)
+{
+    if(!*sv_sb(rw(v+0xC),16u+(step>>2),step))return 0;
+    if(!tool)return 1u+(*sv_sb(rw(v+0xC),step>>2,step)>=100u);
+    uint32_t p=sv_pulses(v);
+    return 1u+(p**sv_sb(rw(v+0x10),8u+(step>>2),step)/6u>p);
+}
+static uint32_t sv_half(uint32_t v){return *(volatile uint8_t *)obs_el(rw(v+0x60),0)?16u:0u;}
+/* The record (8 bytes) of the step tool `tool` (kind 0x17) in the facts; 0 when the engine declares none (hue 0 is a valid hue). */
+static const uint8_t *sv_tool_rec(const struct cre3_facts *f,uint32_t tool)
+{
+    for(uint32_t i=0;f && i<f->h[26];i++)
+        if(f->controls[8*i]==0x17 && f->controls[8*i+1]==tool)return f->controls+8*i;
+    return 0;
+}
+/* The hues (bright | dim << 4) of the step tool record `tool`. */
+static uint32_t sv_tool_hues(const struct cre3_facts *f,uint32_t tool)
+{
+    const uint8_t *r=sv_tool_rec(f,tool);
+    return r?r[6]:0;
+}
+
 /* One sound painter for FM and every declared engine: count, hue and page
  * origin are data. Choice/toggle fields share its page descriptor, but edit a
  * bank rather than select or audition a sound. */
 static void sv_sound_paint(struct engctl_lights *ctx,uint32_t page,uint32_t first,
-                           uint32_t count,uint32_t hues,uint32_t selected)
+                           uint32_t count,uint32_t hues,uint32_t selected,const uint8_t *shaped,uint32_t nshaped)
 {
     uint32_t base=page*16u;
     for(uint32_t pad=0;pad<16;pad++) {
         uint32_t at=base+pad;
         if(at<first || at-first>=count)continue;
-        uint32_t on=at-first==selected;
-        engctl_pad_light(ctx,pad,on?hues&15u:hues>>4,on?2u:1u);
+        uint32_t on=at-first==selected,hue=on?hues&15u:hues>>4;
+        for(uint32_t i=0;i<nshaped;i++)if(shaped[i]==at-first)hue=0;      /* FM 3: the sound has a record of its own in this project: white */
+        engctl_pad_light(ctx,pad,hue,on?2u:1u);
     }
 }
 static void sv_sample_paint(struct state *s,uint32_t page,uint32_t sound,uint8_t *leds)
@@ -2627,21 +2893,33 @@ static void sv_sample_paint(struct state *s,uint32_t page,uint32_t sound,uint8_t
     const uint8_t *values=abi3_current_values();
     if(!f || !values || page>=c3ui_pages(f,1))return;
     struct engctl_lights ctx={leds,16};
+    uint8_t shaped[7];
+    uint32_t nshaped=f3_shaped_list(shaped);
     for(uint32_t pad=0;pad<16;pad++)engctl_pad_light(&ctx,pad,0,0);
     for(uint32_t i=0;i<f->h[26];i++) {
         struct c3ui_position p;
         if(!c3ui_position(f,i,&p) || p.surface!=1 || !c3ec_enabled(f,i,values))continue;
         const uint8_t *r=f->controls+8*i;
         uint32_t kind=r[0]&15u;
-        if(kind==1)sv_sound_paint(&ctx,page,p.pad,p.count,r[6],sound);
-        else if(kind==2 || kind==3) {
-            uint32_t value=c3ui_value(r,values,sound),base=page*16u;
+        if(kind==1)sv_sound_paint(&ctx,page,p.pad,p.count,f3_page_hues(f,page,r[6]),sound,shaped,nshaped);
+        else if(kind==2 || kind==3 || kind==7) {
+            uint32_t value=kind==7?(PG->sv_in&0x20u) && p.pad==page*16u+((PG->sv_in>>1)&15u):c3ui_value(r,values,sound);
+            uint32_t base=page*16u;
             for(uint32_t j=0;j<p.count;j++) {
                 uint32_t at=p.pad+j;
                 if(at<base || at>=base+16)continue;
-                uint32_t on=kind==3?value!=0:j==value;
+                uint32_t on=kind==2?j==value:value!=0;
                 engctl_pad_light(&ctx,at-base,on?r[6]&15u:r[6]>>4,on?2u:1u);
             }
+        }
+    }
+    uint32_t v=PG->sv_in&0x20u?sv_steps():0;
+    if(v) {                                   /* a tool pad is down: the 16 step pads show what it sets */
+        struct engctl_lights steps={leds,0};
+        uint32_t tool=PG->sv_in>>6&1u,hues=sv_tool_hues(f,tool),half=sv_half(v);
+        for(uint32_t i=0;i<16;i++) {
+            uint32_t st=sv_tool_state(v,tool,i+half);
+            engctl_pad_light(&steps,i,st==2?hues&15u:hues>>4,st==2?2u:st);
         }
     }
     if(PG->fb){PG->fb--;leds[212]=(PG->fb&4)?BRIGHT:0;leds[213]=leds[214]=0;}
@@ -2654,6 +2932,34 @@ static uint32_t abi3_sample_owned(struct state *s)
     uint32_t page;
     /* abi3_sample_page is page < sv_engine_pages(): one metadata walk per call, no engine pages included */
     return s && !PG->open && s->ui==(0x80010000u|A1_T) && abi3_sample_page(&page);
+}
+/* hook_pad (devkit_abi3.c), a press of step pad 0..15 with a tool pad down: the tool acts on the step and the tap is consumed
+ * (its pressure and release too: pad_eat). 0: not ours, the stock gets it. */
+static uint32_t sv_tool_tap(uint32_t pad)
+{
+    uint32_t in=PG->sv_in;
+    sv_sound(SV_SOUND_STEP,0);                /* with a sound pad held, the stock press that follows is a step entry (W3) */
+    if(!(in&0x20u))return 0;                  /* no tool pad is down: every pad press as before */
+    struct state *s=region();
+    uint32_t v=s && !s->mode && abi3_sample_owned(s)?sv_steps():0;     /* mode 0: the stock UI (no picker, no module) */
+    if(!v || !sv_tool_rec(engctl_visible_facts(),in>>6&1u))return 0;   /* an engine swapped under the held pad: the tool is gone */
+    uint32_t tool=in>>6&1u,step=pad+sv_half(v),st=sv_tool_state(v,tool,step);
+    if(st) {
+        uint32_t m=rw(v+(tool?0x10u:0xCu)),w=(tool?8u:0u)+(step>>2),x=96u;
+        if(!tool) {
+            if(st==1)x=127u;
+        } else {
+            uint32_t p=sv_pulses(v),g=*sv_sb(m,w,step),t=6u+(5u+p)/p;
+            x=st==2?6u:g+6u<t?t:g+6u;
+            if(x>255u)x=255u;
+        }
+        *((volatile uint8_t *)OBS_SETP(m,w)+(step&3u))=(uint8_t)x;
+        NOTIFY(m);
+    }
+    SUSPEND_ALL();
+    s->pad_eat|=1u<<pad;
+    RESUME_ALL();
+    return 1;
 }
 /* hook_frame, owned Sample view, a ready LED frame (UI task, under the suspension). Returns SV_OWNED when the owned
  * pads must be painted again (pg_sample_frame: stock frame plus the full engine paint), SV_STOCK when only the stock
@@ -2682,7 +2988,10 @@ static uint32_t abi3_sample_changed(struct state *s,uint32_t *src)
     h=(h^(page|(uint32_t)PG->fb<<8|(uint32_t)PG->res<<16|(uint32_t)PG->sv_in<<24))*16777619u;
     h=(h^(channel?PL_GET(channel,0):0xFFFFFFFFu))*16777619u;
     h=(h^(f?cre3_u32(f->h+60):0u))*16777619u;
+    h=(h^f3_shaped_hash())*16777619u;                  /* FM 3: which sounds have a record of their own */
     for(uint32_t i=0;v && i<10;i++)h=(h^v[i])*16777619u;
+    uint32_t sv=PG->sv_in&0x20u?sv_steps():0;
+    for(uint32_t i=0;sv && i<16;i++)h=(h^sv_tool_state(sv,PG->sv_in>>6&1u,i+sv_half(sv)))*16777619u;   /* the step pads of a held tool */
     if(s->fake_src[2]==SV_PAINT_TAG && s->fake_src[1]==h)return stock?SV_STOCK:0u;
     s->fake_src[1]=h;s->fake_src[2]=SV_PAINT_TAG;
     return SV_OWNED;
@@ -2733,7 +3042,13 @@ uint32_t hook_sv_press(uint32_t obj, uint32_t pad, uint32_t vel, uint32_t d)
                     *(volatile uint8_t *)OBS_SETP(selected,0)=(uint8_t)sound;
                     NOTIFY(selected);
                     abi3_sample_audition(pad&15u,vel,sound);
+                    sv_sound(SV_SOUND_DOWN,sound);  /* with a step pad held, the stock entry (W3a) puts it on that step */
                 } else engctl_feedback(TS_BUSY);
+            } else if(result==4) {
+                /* A step tool pad (kind 7): held until its release. No sound, no preview, no edit; a tap on a step
+                 * pad while it is down is the tool's (hook_pad, sv_tool_tap). The tool is in `sound`. */
+                abi3_sample_stop();
+                PG->sv_in|=(uint8_t)(0x20u|(sound&1u)<<6|(pad&15u)<<1);
             } else if(result==3) {
                 /* The bank PARAM was reserved by the successful atomic edit.
                  * Preview its current sound without selecting a new sound or
@@ -2778,7 +3093,7 @@ uint32_t hook_sv_press(uint32_t obj, uint32_t pad, uint32_t vel, uint32_t d)
 uint32_t hook_sv_rel(uint32_t obj, uint32_t pad, uint32_t c, uint32_t d)
 {
 #if ENGINE_ABI3 && !FAR_PART
-    if((PG->sv_in&0x40u) && ((PG->sv_in>>1)&15u)==(pad&15u))abi3_sample_stop();
+    if((PG->sv_in&0x60u) && ((PG->sv_in>>1)&15u)==(pad&15u))abi3_sample_stop();   /* a preview or a held tool */
 #endif
     uint16_t bit = (uint16_t)(1u << (pad & 15u));
     if (PG->sv_mask & bit) {
@@ -2884,6 +3199,9 @@ uint32_t hook_save_post(uint32_t a, uint32_t b, uint32_t c, uint32_t store, uint
     }
 #if FM_PATCH
     pg_fm_save(store);                        /* the FM view's pending macro deltas are in the saved slot */
+#endif
+#if ENGINE_ABI3 && !FAR_PART
+    f3_save(store);                           /* FM 3: the sound page's pending knob deltas are in the saved sound */
 #endif
     return SAVE_POST(a, b, c, store, e, f);
 }
@@ -3156,8 +3474,9 @@ static uint32_t is_aged(struct a1 *a, uint32_t v, uint32_t now)
 #endif
 }
 
-/* free (lowest index) -> oldest released (cut first, then release serial) -> oldest held (onset serial). */
-static uint32_t pick(struct a1 *a, uint32_t excl, uint32_t now)
+/* free (lowest index) -> oldest released (cut first, then release serial) -> oldest held (onset serial); a sequencer
+ * press takes its own oldest held voice before any pad or MIDI note. */
+static uint32_t pick(struct a1 *a, uint32_t excl, uint32_t now, uint32_t src)
 {
     int32_t best = -1;
 #if ENGINE_ABI3
@@ -3188,12 +3507,23 @@ static uint32_t pick(struct a1 *a, uint32_t excl, uint32_t now)
     }
     if (best >= 0)
         return (uint32_t)best;
+#if SEQ_POLY
+    for (uint32_t pass = src == SRC_SEQ ? 0 : 1; best < 0 && pass < 2; pass++)
+        for (uint32_t v = 0; v < lanes; v++) {
+            if (excl >> v & 1 || (!pass && a->v[v].src != SRC_SEQ))
+                continue;
+            if (best < 0 || ser_cmp(a->v[v].on_ser, a->v[best].on_ser) < 0)
+                best = (int32_t)v;
+        }
+#else
+    (void)src;
     for (uint32_t v = 0; v < lanes; v++) {
         if (excl >> v & 1)
             continue;
         if (best < 0 || ser_cmp(a->v[v].on_ser, a->v[best].on_ser) < 0)
             best = (int32_t)v;
     }
+#endif
     return (uint32_t)best;
 }
 
@@ -3249,11 +3579,14 @@ static void a1_press(struct a1 *a, uint32_t src, int32_t note, uint32_t vel)
 #else
     uint32_t n = chord(note, out), now = TICK();
 #endif
-#if PAD_POLY                                  /* pads join MIDI: true pad chords with POLY on (master 2026-10-21) */
+#if PAD_POLY                                  /* pads join MIDI: true pad chords with POLY on (master 2026-10-21); the
+                                                 sequencer's single-note steps too (a step's gate ends it, the next
+                                                 step does not cut it); chord steps keep the lane */
 #if ARP                                       /* the arp's notes follow POLY too: tails ring (on) or cut (off) */
-    uint32_t poly = (src == SRC_MIDI || src == SRC_PAD || src == SRC_ARP) && n == 1 && setting(SR_POLY);
+    uint32_t poly = (src == SRC_MIDI || src == SRC_PAD || src == SRC_ARP || (SEQ_POLY && src == SRC_SEQ)) && n == 1 &&
+                    setting(SR_POLY);
 #else
-    uint32_t poly = (src == SRC_MIDI || src == SRC_PAD) && n == 1 && setting(SR_POLY);
+    uint32_t poly = (src == SRC_MIDI || src == SRC_PAD || (SEQ_POLY && src == SRC_SEQ)) && n == 1 && setting(SR_POLY);
 #endif
 #else
     uint32_t poly = src == SRC_MIDI && n == 1 && setting(SR_POLY);
@@ -3303,7 +3636,7 @@ static void a1_press(struct a1 *a, uint32_t src, int32_t note, uint32_t vel)
         a->lane = ser;
     }
     for (uint32_t i = 0; i < n; i++) {
-        uint32_t v = pick(a, mask, now);
+        uint32_t v = pick(a, mask, now, src);
         struct a1voice *x = &a->v[v];
         struct a1inst *own = x->state == V_HELD ? inst_of(a, x->inst) : 0;
         if (own && own != in)
@@ -3475,9 +3808,69 @@ __attribute__((noinline)) static void arp_reent(struct a1 *a, uint32_t src, int3
 }
 #endif
 
+#if ENGINE_ABI3
+/* T3: 1 when the newest sequencer press of this router note still owns a held voice: the note the stock player is about to
+ * retrigger is really sounding (a step of another pitch, a pad or a steal since then took its lane: it is not). */
+static uint32_t tie_held(struct a1 *a, uint32_t n12)
+{
+    struct a1inst *best = 0;
+    for (uint32_t i = 0; i < NINST; i++) {
+        struct a1inst *in = &a->in[i];
+        if (in->ser && in->src == SRC_SEQ && in->root == (uint8_t)((n12 - 12u) & 0x7Fu) && (!best || ser_cmp(in->ser, best->ser) > 0))
+            best = in;
+    }
+    for (uint32_t v = 0; best && v < 4; v++)
+        if ((best->mask >> v & 1u) && a->v[v].inst == best->ser && a->v[v].state == V_HELD)
+            return 1;
+    return 0;
+}
+
+/* T3 (hook_seqstep arms a->tie): 1 for the sequencer off and then the sequencer on of the armed pitch, once each, which the
+ * tap does not take. The off is taken only while that pitch holds a voice (tie_held); else the armed state ends and both events
+ * go as before. Main task. */
+static uint32_t tie_take(struct a1 *a, uint32_t src, uint32_t n12, uint32_t on)
+{
+    if (src != SRC_SEQ || (a->tie & 0x3FFu) != ((on ? 0x300u : 0x100u) | (n12 & 0xFFu)))
+        return 0;
+    if (!on && !tie_held(a, n12)) {
+        a->tie = 0;
+        return 0;
+    }
+    a->tie = on ? 0u : (uint16_t)(a->tie | 0x200u);
+    return 1;
+}
+
+/* T3, a release left over by hook_seqstep (bit 10 set, bits 0..7 the router note): the retrigger off was taken (tie_take) and the
+ * stock never sent its on, so the engine note would stay held with nothing left to release it. This releases that pitch the way
+ * hook_roff does. It runs first in hook_ron and hook_roff, so no later router event sees the old note, and in hook_a1_tick when
+ * none comes. hook_seqstep (far) cannot call the allocator, so it only leaves the mark. Main task. */
+__attribute__((noinline)) static void tie_flush(struct a1 *a)
+{
+    if (!(a->tie & 0x400u))
+        return;
+    uint32_t n12 = a->tie & 0xFFu;
+    a->tie = 0;
+#if CORE0_SYNTH
+    if (Q0->busy)
+#if ARP
+        arp_reent(a, SRC_SEQ, (int32_t)n12 - 12, 0);
+#else
+        q0_reent_note(a, SRC_SEQ, (int32_t)n12 - 12, 0);
+#endif
+    else
+#endif
+        a1_release(a, SRC_SEQ, (int32_t)n12 - 12);
+}
+#else
+#define tie_take(a, src, n12, on) 0u
+#define tie_flush(a) ((void)0)
+#endif
+
 uint32_t hook_ron(uint32_t r, uint32_t n12, uint32_t vel, uint32_t port, uint32_t a5)
 {
     struct a1 *a = a8();
+    if (a)
+        tie_flush(a);
     int32_t src = tap_source(a, port, (uint32_t)__builtin_return_address(0));
     if (src < 0)
 #if ARP
@@ -3493,12 +3886,18 @@ uint32_t hook_ron(uint32_t r, uint32_t n12, uint32_t vel, uint32_t port, uint32_
     ARP_P->port = (uint8_t)port;
 #endif
 #if CORE0_SYNTH
-    if (Q0->busy)                             /* inside our transaction: no lock, no N (press dropped, off staged) */
+    if (tie_take(a, (uint32_t)src, n12, vel & 0x7F))
+        ;                                     /* T3: the tied on is not a new press for the engine */
+    else if (Q0->busy)                        /* inside our transaction: no lock, no N (press dropped, off staged) */
 #if ARP
         arp_reent(a, (uint32_t)src, (int32_t)n12 - 12, vel & 0x7F);
 #else
         q0_reent_note(a, (uint32_t)src, (int32_t)n12 - 12, vel & 0x7F);
 #endif
+    else
+#else
+    if (tie_take(a, (uint32_t)src, n12, vel & 0x7F))
+        ;
     else
 #endif
     if (vel & 0x7F)
@@ -3514,6 +3913,8 @@ uint32_t hook_ron(uint32_t r, uint32_t n12, uint32_t vel, uint32_t port, uint32_
 uint32_t hook_roff(uint32_t r, uint32_t n12, uint32_t port, uint32_t a4)
 {
     struct a1 *a = a8();
+    if (a)
+        tie_flush(a);
     int32_t src = tap_source(a, port, (uint32_t)__builtin_return_address(0));
     if (src < 0)
 #if ARP
@@ -3528,12 +3929,18 @@ uint32_t hook_roff(uint32_t r, uint32_t n12, uint32_t port, uint32_t a4)
     ARP_P->took = 0;
 #endif
 #if CORE0_SYNTH
-    if (Q0->busy)
+    if (tie_take(a, (uint32_t)src, n12, 0))
+        ;                                     /* T3: the retrigger off of a tied step is not an off for the engine */
+    else if (Q0->busy)
 #if ARP
         arp_reent(a, (uint32_t)src, (int32_t)n12 - 12, 0);
 #else
         q0_reent_note(a, (uint32_t)src, (int32_t)n12 - 12, 0);
 #endif
+    else
+#else
+    if (tie_take(a, (uint32_t)src, n12, 0))
+        ;
     else
 #endif
     a1_release(a, (uint32_t)src, (int32_t)n12 - 12);
@@ -4059,8 +4466,8 @@ uint32_t hook_a1_tick(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3)
         a1_sync(a);
 #if ENGINE_ABI3
         if (q0_abi3_user_ready(a)) {
-            uint32_t values[22]; q0_abi3_sources(a,values);
-            for (uint32_t id=0;id<22;id++) if (id!=15 && (a->producer.wanted&(1u<<id)))
+            uint32_t values[26]; q0_abi3_sources(a,values);
+            for (uint32_t id=0;id<26;id++) if (id!=15 && (a->producer.wanted&(1u<<id)))
                 c3p_control(&a->producer,id,values[id]);
             if ((a->producer.wanted&(1u<<15)) && (a->producer.transport_pending ||
                 !(a->producer.valid&(1u<<15)) || a->producer.issued[15]!=a->producer.transport_latest)) {
@@ -4069,6 +4476,7 @@ uint32_t hook_a1_tick(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3)
             }
             q0_abi3_sync(a);
         }
+        f3_main(a);                           /* FM 3: the store records to the engine, the query job, the sound page (fm3.c) */
 #elif CORE0_TONE
         if (a->phase == PH_OPEN) {            /* M6..M8 knob, CC, p-lock, host_param: picked up on every Main pass */
             uint32_t want = q0_tone_read();
@@ -4078,6 +4486,9 @@ uint32_t hook_a1_tick(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3)
                 eng_unlock(sem);
             }
         }
+#endif
+#if ENGINE_ABI3
+        tie_flush(a);                         /* T3: a release hook_seqstep left behind, none of the router hooks came first */
 #endif
         if (a->pq_alloff || a->pq_kill || a->nq_n) {
             uint32_t sem = eng_lock();

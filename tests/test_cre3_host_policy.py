@@ -162,7 +162,7 @@ catch(e){return {error:e.message};}})));"""
         """Rows on which the minor-0 and minor-1 grammars agree: they must agree today."""
         legacy = fixture(1)
         rows = [legacy]
-        for offset, value in ((6, 2), (7, 1), (27, 0x82), (35, 1), (43, 1), (47, 2)):
+        for offset, value in ((6, 3), (7, 1), (27, 0x82), (35, 1), (43, 1), (47, 2)):
             bad = bytearray(legacy); bad[offset] = value
             bad[60:64] = bytes(4)
             struct.pack_into('<I', bad, 60, zlib.crc32(bad[:64]))

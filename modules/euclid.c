@@ -1,4 +1,4 @@
-/* Euclid revision 10.
+/* Euclid revision 11.
  * euclid.mod: four Euclidean rows of up to 32 steps, ABI 3. Press Play to run.
  * Plays like a four-track drum machine: rows 1..4 default to tracks 1..4.
  * Stock firmware owns Play/Stop; this module never uses them as controls.
@@ -181,7 +181,31 @@ static uint32_t timer_host(void) {
         (label==7391&&
          h[2]==0x0806c30du&&h[4]==0x0806c38fu&&h[5]==0x0806c397u&&h[6]==0x0806c401u&&h[7]==0x0806c413u)||
         (label==7400&&
-         h[2]==0x0806ca19u&&h[4]==0x0806ca9bu&&h[5]==0x0806caa3u&&h[6]==0x0806cb0du&&h[7]==0x0806cb1fu))&&
+         h[2]==0x0806ca19u&&h[4]==0x0806ca9bu&&h[5]==0x0806caa3u&&h[6]==0x0806cb0du&&h[7]==0x0806cb1fu)||
+        (label==7462&&
+         h[2]==0x0806ccfdu&&h[4]==0x0806cd7fu&&h[5]==0x0806cd87u&&h[6]==0x0806cdf1u&&h[7]==0x0806ce03u)||
+        (label==7463&&
+         h[2]==0x0806d011u&&h[4]==0x0806d093u&&h[5]==0x0806d09bu&&h[6]==0x0806d105u&&h[7]==0x0806d117u)||
+        (label==7464&&
+         h[2]==0x0806ccfdu&&h[4]==0x0806cd7fu&&h[5]==0x0806cd87u&&h[6]==0x0806cdf1u&&h[7]==0x0806ce03u)||
+        (label==7465&&
+         h[2]==0x0806d011u&&h[4]==0x0806d093u&&h[5]==0x0806d09bu&&h[6]==0x0806d105u&&h[7]==0x0806d117u)||
+        (label==7466&&
+         h[2]==0x0806ccf9u&&h[4]==0x0806cd7bu&&h[5]==0x0806cd83u&&h[6]==0x0806cdedu&&h[7]==0x0806cdffu)||
+        (label==7467&&
+         h[2]==0x0806d009u&&h[4]==0x0806d08bu&&h[5]==0x0806d093u&&h[6]==0x0806d0fdu&&h[7]==0x0806d10fu)||
+        (label==7468&&
+         h[2]==0x0806cd5du&&h[4]==0x0806cddfu&&h[5]==0x0806cde7u&&h[6]==0x0806ce51u&&h[7]==0x0806ce63u)||
+        (label==7469&&
+         h[2]==0x0806d009u&&h[4]==0x0806d08bu&&h[5]==0x0806d093u&&h[6]==0x0806d0fdu&&h[7]==0x0806d10fu)||
+        (label==7470&&
+         h[2]==0x0806cd5du&&h[4]==0x0806cddfu&&h[5]==0x0806cde7u&&h[6]==0x0806ce51u&&h[7]==0x0806ce63u)||
+        (label==7471&&
+         h[2]==0x0806cf11u&&h[4]==0x0806cf93u&&h[5]==0x0806cf9bu&&h[6]==0x0806d005u&&h[7]==0x0806d017u)||
+        (label==7474&&
+         h[2]==0x0806cd65u&&h[4]==0x0806cde7u&&h[5]==0x0806cdefu&&h[6]==0x0806ce59u&&h[7]==0x0806ce6bu)||
+        (label==7475&&
+         h[2]==0x0806cf19u&&h[4]==0x0806cf9bu&&h[5]==0x0806cfa3u&&h[6]==0x0806d00du&&h[7]==0x0806d01fu))&&
 #endif
         flash_fingerprint(0x08024068u,12)==0x5315a080u&&
         flash_fingerprint(0x08066bfcu,16)==0x2d5b1d35u;

@@ -1,11 +1,11 @@
 # Arrhythmia install guide
 
-Applies to Arrhythmia 0.3.2, firmware build 7400 (arrhythmia-devkit build 7228). Known limitations are
-in the [release notes](../../RELEASE-NOTES-0.3.2.md).
+Applies to Arrhythmia 0.3.3, firmware build 7474 (arrhythmia-devkit build 7228). The changes since 0.3.2 are in
+the [changelog](../../changelog.md).
 
 | Image | Build | SHA-256 of the patched `.syx` (pinned) |
 |---|---|---|
-| arrhythmia-firmware | 7400 | `3f7b4fa2e59f5e3057f2792d7b4b5e4d5a30ddd6a029ed7f37d1441b28b4a021` |
+| arrhythmia-firmware | 7474 | `3462ac2d67f7c99ff23ddcb0cf3b9c243b5d05f03c07e08ed794221fa10f3663` |
 | arrhythmia-devkit | 7228 | `66e1872c45b742992bdead24ebcbaffb9634d13b0a2db36caf5f2d1e6dd8354d` |
 
 ## Before you install
@@ -48,10 +48,10 @@ Requires Chrome on Windows or Linux. Edge is not tested.
    ([the two images](../../README.md#two-images)).
 4. Select the downloaded file. The page checks the file and patches it on your computer. The page uploads nothing.
 5. Keep the unit idle (stopped, not recording, not saving). Press **Install**.
-6. The pads light white and green, then Play flashes. Press **Play** on the unit within 60 seconds. To abort, press
-   Cancel on the page.
+6. The pads light white and green, then Play flashes. The page counts down 120 seconds. Press **Play** on the unit
+   before the countdown ends. Only Play confirms. To abort, press Cancel on the page.
 7. A loading bar fills the pads two times, in approximately half a minute. Do not disconnect the cable. The unit
-   restarts. The page shows build 7400 (arrhythmia-firmware) or 7228 (arrhythmia-devkit).
+   restarts. The page shows build 7474 (arrhythmia-firmware) or 7228 (arrhythmia-devkit).
 
 If an error occurs, follow the message on the page. If the result is unknown, wait, connect again and press
 **Check unit** before a new attempt.
@@ -65,15 +65,15 @@ Requires Python 3.12 (standard library only). Run the commands from the top fold
 
 1. Patch the official file (here named `circuit-rhythm-5706.syx`). For arrhythmia-firmware:
 
-       python3 -I tools/crpatch.py apply release/v0.3.2.json circuit-rhythm-5706.syx Arrhythmia-firmware-7400.syx --build firmware
+       python3 -I tools/crpatch.py apply release/v0.3.3.json circuit-rhythm-5706.syx Arrhythmia-firmware-7474.syx --build firmware
 
    For arrhythmia-devkit, use `--build devkit` and the name `Arrhythmia-devkit-7228.syx`. The tool refuses an
    incorrect input file. It prints the SHA-256 of the output file. This value must agree with the table above.
 2. Find the MIDI device of the unit with `amidi -l` (for example `hw:3,0,0`, which is `/dev/snd/midiC3D0`).
 3. Stop all running modules (Shift + Sample Rec). Keep the unit idle. Send the patched file:
 
-       python3 -I tools/flash.py /dev/snd/midiC3D0 Arrhythmia-firmware-7400.syx \
-           --expect-sha256 3f7b4fa2e59f5e3057f2792d7b4b5e4d5a30ddd6a029ed7f37d1441b28b4a021
+       python3 -I tools/flash.py /dev/snd/midiC3D0 Arrhythmia-firmware-7474.syx \
+           --expect-sha256 3462ac2d67f7c99ff23ddcb0cf3b9c243b5d05f03c07e08ed794221fa10f3663
 
    For arrhythmia-devkit, use `Arrhythmia-devkit-7228.syx` and its SHA-256 from the table.
 4. When the tool prints "HEADER sent", press the flashing **Play** on the unit within 60 seconds. Only Play
@@ -86,31 +86,33 @@ Requires Python 3.12 (standard library only). Run the commands from the top fold
        amidi -p hw:3,0,0 -S 'F0 00 20 29 00 70 F7' -d -t 2
 
    The reply is `F0 00 20 29 00 70`, five bootloader bytes, five firmware bytes, `40 02 F7`. The last three firmware
-   bytes give the build number: `00 39 68` is 7400 (arrhythmia-firmware), `00 38 3C` is 7228 (arrhythmia-devkit),
+   bytes give the build number: `00 3A 32` is 7474 (arrhythmia-firmware), `00 38 3C` is 7228 (arrhythmia-devkit),
    `00 2C 4A` is 5706 (stock).
 
 ## Add the FM engine
 
-arrhythmia-firmware contains no engine. Track 8 plays the samples of its pack until a pack selects an engine.
-0.3.2 ships `fm.dse` 2.1.0. It replaces 2.0.0 of 0.3.1, which still loads. The firmware refuses
-`fm.dse` 1.0.0 from 0.3.0. The loader and `tools/module.py` of 0.3.2 refuse to install any engine file on firmware
-below build 7400, so install the firmware first. The formant and Rings engines install the same way
-([engines.md](engines.md)).
+arrhythmia-firmware contains no engine. Pluggable engines load on track 8. Until a pack selects an engine, the
+track plays the samples of the pack.
+0.3.3 ships `fm.dse` 3.0.1. It needs firmware build 7466 or later. The loader and `tools/module.py` refuse to install
+it on an earlier build, and they refuse every engine file on firmware below build 7400, so install the firmware
+first. The formant, Rings and 303 engines install the same way ([engines.md](engines.md)).
 
 1. Download `fm.dse` from the release page: <https://github.com/llcoolkm/arrhythmia/releases>.
 2. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html).
 3. Add the published engine. It replaces an existing `engines/fm.dse`.
-4. Select it for a pack ([Engines on track 8](synth.md#engines-on-track-8)).
+4. Select it for a pack ([Engines](synth.md#engines-on-track-8)).
 5. Save project edits on the unit.
 6. Load the pack in the unit's Packs view.
 
-The file goes over USB if it is at most 15,360 bytes. The engine files of 0.3.2:
+The file goes over USB. A file above 15,360 bytes, such as `fm.dse` 3.0.1, goes in parts; this needs firmware
+build 7442 or later. The engine files of 0.3.3:
 
 | File | Version | Size | SHA-256 |
 |---|---|---|---|
-| `fm.dse` | 2.1.0 | 15,329 bytes | `e5f074d5b69fc7a27d2b9340acda7dd975849220bbc367cdb2c2125d553da489` |
+| `fm.dse` | 3.0.1 | 25,600 bytes | `6d83414f68218cba2c271a97bb8ea857b114cbb957c4df4f589e1d6250522ce9` |
 | `formant.dse` | 1.0.0 | 13,037 bytes | `3d4c45bf4018309154d4d2fc72d80615b136c419ad2840c0635464f42017beab` |
-| `rings.dse` | 1.0.0 | 14,979 bytes | `703e91205a2d056c24a0c683ac12f4a2f4f93d1bb9ba086634e7ba002baeb31f` |
+| `rings.dse` | 1.2.1 | 15,347 bytes | `968ceaf4169f73054b95ad91151e154ecc44d22105aeb10eec9e567415611884` |
+| `303.dse` | 1.0.0 | 14,893 bytes | `d3049668c2c92ff8123ea0dd04fbcca76280d5fb52b36460f84dba5df83ae93a` |
 
 ## Check that it works
 
@@ -125,10 +127,10 @@ With arrhythmia-firmware, after the FM engine is added and its pack is loaded:
 1. Run `card engstatus` or check the loader's engine state. The FM engine is loaded and healthy, with stack mismatch
    0 and overrun 0.
 2. Select track 8 and play some pads. The FM synth sounds.
-3. Open the Sample view of track 8 and tap the pads of rows 3 and 4. Each tap plays a different sound
+3. Open the Sample view and tap the pads of rows 3 and 4. Each tap plays a different sound
    ([synth.md](synth.md#choosing-a-sound-the-sample-view)).
 4. Press Shift + Track 8 to open the synth page. Set notes per press to 3 and play a pad. A chord sounds.
-5. Close the page. On track 8, turn macro 2 (attack) and macro 3 (decay). The sound of new notes changes.
+5. Close the page. Turn macro 2 (attack) and macro 3 (decay). The sound of new notes changes.
 6. Set macro 6 (FM depth) above 0. Hold a pad and turn macro 1 (feedback). The tone changes while the note sounds.
 7. On page 1 of the synth page, turn macro 1 (tune). The pitch of new notes changes.
 8. Send MIDI notes on channel 8. Up to 4 notes play together.
@@ -152,8 +154,8 @@ The reply starts `F0 00 20 29 00 60 0D`. The next byte is 0 when there is no fau
 ## Switching between the two images
 
 Use the installer again and select the other image. No other step is necessary. The two images have different
-build numbers (7400 and 7228). The unit installs every build whose number is different from the running build.
-Projects, samples and settings stay. arrhythmia-devkit keeps the synth settings of track 8 in the project but does
+build numbers (7474 and 7228). The unit installs every build whose number is different from the running build.
+Projects, samples and settings stay. arrhythmia-devkit keeps the synth settings in the project but does
 not use them. arrhythmia-firmware uses them again after the return.
 
 An installation of the running image has no effect: the unit restarts in 2 or 3 seconds and keeps its firmware.
@@ -179,15 +181,15 @@ Confirm with **Play** as during an installation. After the installation, the ver
   at a time. Components can stop responding until the installer tab is closed.
 
 Bootloader mode (hold **Sample Rec + Sample + Note** while you turn the unit on) is not necessary to go back to
-stock. It shows the installed firmware build on the pads, rows 3 and 4, as hex digits (for example `74 00` for
-build 7400). Press **Play** to leave it.
+stock. It shows the installed firmware build on the pads, rows 3 and 4, as hex digits (for example `74 74` for
+build 7474). Press **Play** to leave it.
 
 Rules:
 
 * Stop all running modules before an installation (Shift + Sample Rec). A module covers the pads, and the flashing
   Play is then not visible.
 * The unit installs only a build that is different from the running build. A restart in 2 or 3 seconds with the old
-  build in the version reply means that the unit skipped the installation. arrhythmia-firmware (7400),
+  build in the version reply means that the unit skipped the installation. arrhythmia-firmware (7474),
   arrhythmia-devkit (7228) and stock (5706) have different build numbers, so each change between them installs.
 * A real installation keeps the unit off USB for approximately 10 seconds. After it, check the version
   ([Install from the Linux command line](#install-from-the-linux-command-line), step 6). Stock ends in `00 2C 4A`
@@ -245,7 +247,7 @@ on 5.1.
 |---|---|
 | "Port busy" or no MIDI device | Close Components, DAWs and other browser tabs that use MIDI. On Windows, a MIDI port has one user at a time. Connect the cable again. |
 | Play does not flash | Stop the module and the transport. Try again. |
-| Timed out waiting for Play | No change occurred. Try again and press Play within 60 seconds. Only Play confirms. |
+| Timed out waiting for Play | No change occurred. Try again. Press Play before the countdown on the page ends (120 seconds), or within 60 seconds of "HEADER sent" with `tools/flash.py`. Only Play confirms. |
 | Disconnection or power cycle during the transfer | The transfer aborted. The installed firmware did not change. Try again. |
 | Components reports "up to date" or "wrong mode" | Correct behaviour ([Going back to stock](#going-back-to-stock)). Use the installer page or `tools/flash.py`. |
 | CRC mismatch | No installation occurred. Download the official file again and check its SHA-256. |

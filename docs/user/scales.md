@@ -1,10 +1,10 @@
 # Arrhythmia: scales on tracks 1 to 8
 
-Applies to Arrhythmia 0.3.2, firmware build 7400 (arrhythmia-devkit build 7228, unchanged from 0.1.0).
+Applies to Arrhythmia 0.3.3, firmware build 7474 (arrhythmia-devkit build 7228, unchanged from 0.1.0).
 Test status: see the [release notes](../../RELEASE-NOTES-0.3.2.md#known-limitations) and the
 [0.1.0 release notes](../../RELEASE-NOTES-0.1.0.md).
 
-Scales are in both images. In arrhythmia-firmware (build 7400), set them on the synth page. In
+Scales are in both images. In arrhythmia-firmware (build 7474), set them on the synth page. In
 arrhythmia-devkit (build 7228), set them over SysEx only.
 
 ## What it is
@@ -16,7 +16,7 @@ of the unit, refer to [Range](#range-dark-pads).
 
 * **Tracks 1 to 7**, the sample tracks, and in arrhythmia-firmware **track 8**, whether it plays an engine or samples. Scales are on or off per
   track.
-* **One scale and one key per project.** All scaled tracks use them. In arrhythmia-firmware, the chords of track 8
+* **One scale and one key per project.** All scaled tracks use them. In arrhythmia-firmware, the chords of the FM engine
   use the same scale and key ([synth.md](synth.md)), also when the keyboard of track 8 is not scaled.
 * **Saved with the project.** The project stores the scale, the key and the scaled tracks. A project without scales
   opens with scales off.
@@ -24,8 +24,7 @@ of the unit, refer to [Range](#range-dark-pads).
 ## Turn scales on for a track (arrhythmia-firmware)
 
 1. Press **Shift + Track 8** to open the synth page.
-2. Use **Up** or **Down** to show the scale page. With an engine on track 8, it is page 2. Without an engine, it is
-   page 1.
+2. Use **Up** or **Down** to show the scale page. With an engine, it is page 2. Without an engine, it is page 1.
 3. Press pad 1 to 8 of the top row to turn scales on or off for track 1 to 8. Each pad is below its track button.
    A scaled track has a bright green pad. The other pads are dim.
 4. Press a view or track button to close the page.
@@ -37,8 +36,7 @@ The synth page: [synth.md](synth.md#the-synth-page).
 ## Choose the scale and the key (arrhythmia-firmware)
 
 1. Open the synth page (**Shift + Track 8**).
-2. Use **Up** or **Down** to show the scale page. With an engine on track 8, it is page 2. Without an engine, it is
-   page 1.
+2. Use **Up** or **Down** to show the scale page. With an engine, it is page 2. Without an engine, it is page 1.
 3. Press a pad in the second row to select a scale. The row has eight violet pads, one per scale. The bright pad is
    the scale in use. From the left: major, natural minor, dorian, mixolydian, harmonic minor, major pentatonic,
    minor pentatonic, blues.

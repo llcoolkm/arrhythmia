@@ -242,9 +242,9 @@
 /* Explicit caller-owned loader facts/keys, below the decoder. hook_boot checks
  * the live heap cursor, zeroes this reservation, then lowers the heap limit. */
 #if ABI3_PRODUCTION_RC
-#define CRE3L_STATE_SIZE 260u
+#define CRE3L_STATE_SIZE 264u
 #else
-#define CRE3L_STATE_SIZE 256u
+#define CRE3L_STATE_SIZE 260u
 #endif
 #define CRE3L_STATE_AT  (C0LZ_AT - CRE3L_STATE_SIZE)
 #define CRE3L_LAST_CHECK_OFFSET 227u
@@ -526,6 +526,9 @@ static void pl_host(uint32_t t, uint32_t idx);
 #define SV_OWNED 1u
 #endif
 static uint32_t abi3_sample_owned(struct state *s);
+#if ENGINE_ABI3 && !FAR_PART
+static uint32_t sv_tool_tap(uint32_t pad);    /* notetap.c: a step pad tap with a step tool pad of the Sample view down */
+#endif
 static uint32_t abi3_sample_changed(struct state *s,uint32_t *src);
 static void ui_snap(struct state *s);
 static void pg_sample_frame(struct state *s,uint32_t *src,uint32_t flag);
@@ -540,8 +543,11 @@ static void pg_sample_merge(struct state *s,uint32_t *src,uint32_t flag);
 #endif
 #define MODE_PAGE   5u                        /* hook_frame only: s->mode == 0 and the page is open */
 static uint32_t pg_live(struct state *s);
+#if ENGINE_ABI3 && !FAR_PART
+static void f3_play_release(uint32_t pad);
+#endif
 static uint32_t pg_button(struct state *s, uint32_t index, uint32_t bit);
-static uint32_t pg_pad_press(struct state *s, uint32_t index, uint32_t bit);
+static uint32_t pg_pad_press(struct state *s, uint32_t index, uint32_t bit, uint32_t vel);
 static uint32_t pg_encoder(struct state *s, uint32_t knob, uint32_t delta);
 static void pg_leds(struct state *s);
 static void pg_boot(void);
@@ -556,6 +562,7 @@ static void pg_shift_frame(struct state *s, uint32_t *src);
 static void sc_boot(void);
 static void sc_main(struct state *s);
 static void sc_copy(const volatile uint8_t *b);
+static uint32_t sc_mirrors(uint32_t word);
 static void sc_sysex(struct state *s, const uint8_t *m, uint32_t len);
 #endif
 #if ABI3_QUEUE_TRACE && !FAR_PART
@@ -1289,10 +1296,14 @@ static uint32_t route(struct state *s, uint32_t kind, uint32_t index, uint32_t v
         return 1;
     }
     if (kind == EV_PAD) {
-        if (!(value >> 8))
+        if (!(value >> 8)) {
+#if ENGINE_ABI3 && !FAR_PART && defined(SYNTHPAGE)
+            f3_play_release(index);         /* FM 3: the PLAY pad of the sound page ends its note */
+#endif
             return follow(s, &s->pad_mod, &s->pad_eat, bit, 0, kind, index, value);
+        }
 #ifdef SYNTHPAGE
-        if (pg_pad_press(s, index, bit))
+        if (pg_pad_press(s, index, bit, value & 0x7Fu))
             return 1;
 #endif
         if (s->mode == MODE_PICK) {         /* picker press: its pressure and release are swallowed */
@@ -1340,6 +1351,10 @@ static uint32_t event(uint32_t kind, uint32_t index, uint32_t value)
 
 static __attribute__((used)) void hook_pad(uint32_t ctx, uint32_t pad, uint32_t velocity, uint32_t on)
 {
+#if ENGINE_ABI3 && !FAR_PART && defined(SYNTHPAGE)
+    if (on && pad < 16u && sv_tool_tap(pad))
+        return;                             /* a step tapped with a step tool pad down: the tool's, not the stock's */
+#endif
     if (!event(EV_PAD, pad, (velocity & 0xFF) | (on ? 0x100 : 0)))
         STOCK_PAD(ctx, pad, velocity, on);
 }

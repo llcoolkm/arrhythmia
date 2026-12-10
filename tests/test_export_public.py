@@ -139,6 +139,19 @@ def test_clean_export():
         assert not os.stat(out / "tools/a.py").st_mode & 0o111
 
 
+def test_codeowners_ships_with_checker_and_workflow_ownership():
+    name = ".github/CODEOWNERS"
+    data = (Path(__file__).resolve().parents[1] / name).read_bytes()
+    rules = {line.strip() for line in data.decode().splitlines()
+             if line.strip() and not line.lstrip().startswith("#")}
+    assert rules == {"/.github/ @llcoolkm", "/tools/ @llcoolkm"}
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = make_repo(tmp, {name: data})
+        files, _ = run(tmp, repo, allow=ep.ALLOW)
+        assert name in files
+        assert (Path(tmp) / "out" / name).read_bytes() == data
+
+
 def test_publish_as():
     """docs/user/README.md is published as the export's README.md; the private root README.md never is."""
     assert ep.PUBLISH_AS == {"docs/user/README.md": "README.md"}
@@ -307,7 +320,7 @@ def test_opt_in():
     assert not any(a.endswith("/") for a in ep.ALLOW)
     assert not any(a.startswith("ghidra_scripts") for a in ep.ALLOW)
     assert ep.allowed("RELEASE-NOTES-0.1.0.md") and ep.allowed("LICENSE")
-    for name in ("paint", "stars", "snake", "life", "balls", "euclid", "rain", "mole", "lights", "pulse"):
+    for name in ("paint", "stars", "snake", "life", "balls", "euclid", "rain", "mole", "lights", "pulse", "pong"):
         assert ep.allowed(f"modules/{name}.c"), name
     assert ep.allowed("modules/module_common.h")
     for name in ("chase", "clock_demo", "abi3_demo", "chord"):

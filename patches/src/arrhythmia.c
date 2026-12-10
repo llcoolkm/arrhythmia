@@ -332,6 +332,8 @@ struct cre3_facts;
 static void abi3_controls_commit(void);
 static const struct cre3_facts *abi3_resident_facts(void);
 static uint8_t *abi3_current_values(void);
+static uint8_t *abi3_current_knobs(void);
+static void abi3_values14(uint8_t *out);
 static uint8_t *abi3_sample_sound_cache(void);
 static void abi3_sample_bind(void);
 static uint32_t abi3_producer_ready(void);
@@ -362,19 +364,10 @@ __attribute__((noinline)) static void q0_trace(uint32_t reason,uint32_t meta)
 { (void)far_call(FAR_Q0_TELEM,reason,meta,0x51545243u,0); }
 #endif
 #if ABI3_QUEUE_TRACE && !FAR_PART
-/* Bounded observed-frame fingerprints, not a claim that native code wrote every
- * pad. Header stays in the former132-byte event allocation; counters wrap16bit. */
-static void q0_ui_frame(uint32_t writer,uint32_t buffer,uint32_t meta)
-{
- struct state *s=region(); if(!s || writer<1 || writer>4 || buffer<SRAM_START || buffer>SRAM_END-LEDS)return;
- uint32_t h=2166136261u; const uint8_t *map=pad_leds(); volatile uint8_t *b=(volatile uint8_t *)buffer;
- for(uint32_t i=0;i<96;i++)h=(h^b[map[i]])*16777619u;
- uint32_t pm; __asm__ volatile("mrs %0,primask\ncpsid i":"=r"(pm)::"memory");
- uint32_t old=s->ev[7+writer]; s->ev[7+writer]=((old+1)&65535u)|((writer==4 ? ((old>>16)+(meta==2)) : h)<<16);
- s->ev[12]=writer|((meta&255u)<<8)|((uint32_t)PG->open<<16)|((uint32_t)PG->view<<24);
- s->ev[14]=h;s->ev[15]=TICK(); /* ev[13]: the 0F v7 pass counters (hook_frame, hook_main) */
- __asm__ volatile("msr primask,%0"::"r"(pm):"memory");
-}
+/* Bounded observed-frame fingerprints: the body is in the far blob (q0_ui_frame_store in notetap.c, through the FAR_Q0_TELEM entry), so the
+ * test twin keeps its main region for the gate. */
+__attribute__((noinline)) static void q0_ui_frame(uint32_t writer,uint32_t buffer,uint32_t meta)
+{ (void)far_call(FAR_Q0_TELEM,writer,buffer,Q0_UI_MAGIC,meta); }
 #endif
 #if ABI3_QUEUE_TRACE && !FAR_PART
 /* Stock chooser entry/common refusal: replay exact displaced instructions;
@@ -411,6 +404,7 @@ __attribute__((naked)) uint32_t hook_trace_pack_drop(void)
 #include "engctl.c"
 #include "engctl_lifecycle.c"
 #include "engctl_ui.c"
+#include "fm3.c"
 #endif
 #endif
 #if ENGINE_ABI3 && ABI3_C1_PROBE

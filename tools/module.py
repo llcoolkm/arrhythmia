@@ -10,6 +10,7 @@ files on the unit's microSD card (images with SysEx cmd 10, CARD_WRITE).
     uv run python -I tools/module.py card engstatus /dev/snd/midiC3D0
     uv run python -I tools/module.py card engine-put /dev/snd/midiC3D0 fm.dse [NAME]
     uv run python -I tools/module.py card engine-put --check fm.dse [NAME]
+    uv run python -I tools/module.py card engine-put --check=BUILD fm.dse [NAME]
     uv run python -I tools/module.py card engine-verify /dev/snd/midiC3D0 NAME
 
 Writes the module 32 bytes per SysEx (cmd 04), reads ITCM back through the dump command (7D) and compares, then
@@ -33,8 +34,15 @@ Through engine.cft and engine.cfo, recovered as the module files are. The engine
 card engine-put (engine-optional firmware only, cmd 10 0E / 0F) puts an engine file on the card as
 1:/engines/name.dse (NAME 1..8 of a-z 0-9, not default; default: the file name). The file is refused before the unit
 is touched unless it is a statically eligible CRE3 file for the generated USB policy, or a legacy CRE2 file
-for queue ABI 0x207 and the base contract on older firmware, at most 15,360 bytes. Runtime CRE3 admission
-remains the unit's decision. At commit the unit validates the container, writes name.dst, reads it back, renames the old file to
+for queue ABI 0x207 and the base contract on older firmware, at most 15,360 bytes. Firmware with the chunked writer
+(application build usb_chunked_min_app_build of the USB policy or newer) takes CRE3 files of up to 28,672 bytes in
+chunks of 15,104 (cmd 10 15 / 16): each chunk is checked as it arrives, appended to name.dst and read back, and
+name.dst is read whole for its CRC-32 before the renames; older firmware is refused after the version query, with
+nothing else sent. An interrupted chunked put leaves name.dse as it was and a partial name.dst, which the next
+engine-put or engine-verify of the same name removes. Runtime CRE3 admission
+remains the unit's decision. With no unit known (engine-put --check without a build) the released minimum build is meant. A format minor 2 file is also refused when the connected firmware is below the build
+format_minor_2_from_app_build of the policy (older firmware refuses it at check 1). A minor 2 file with step tool records (kind 7, check 24, "step tool records") is refused below
+the build step_tools_from_app_build of the policy (build 7448 refuses kind 7 at check 17), and everywhere when the policy has no such key. At commit the unit validates the container, writes name.dst, reads it back, renames the old file to
 name.dso and name.dst over name.dse, then this tool reads the card file back (size and CRC-32). A refused request
 leaves the card unchanged. A cut power or a lost connection during a put leaves name.dse old or new, or for a moment
 absent with the old file kept complete as name.dso: a pack pointing to NAME then plays its stock sample (fail-safe)
@@ -52,6 +60,7 @@ watchdog feeds within, the time since the last feed at its start and the largest
 lags it by the SysTick service latency, so an interval can read a tick long or short, and the tick stops while
 interrupts are masked (pending SysTicks collapse), an unbounded loss on top.
 """
+import contextlib
 import os
 import select
 import struct
@@ -159,6 +168,8 @@ class CardError(Exception):
 
 ENGINE_BASE_ID = 0xFE80B6B5     # cmd 10 0E: the base contract id the unit admits (crbc.h CRBC_ID)
 ENGINE_MAX = ITCM_END - MOD_BASE  # cmd 10 0E: the file is staged in the ITCM module area (15,360 bytes)
+ENGINE_BIG_MAX = 28672          # cmd 10 15 (chunked, newer firmware): the CRE3 grammar bound, 4,096 + 3 x 8,192
+ENGINE_CHUNK = ENGINE_MAX - 256  # cmd 10 15: bytes staged at once (the top 256 bytes of ITCM hold the chunk state)
 CARD_DEFAULT = 0x7F             # cmd 10 0D: the card default instead of a pack
 CARD_PACKS = 31                 # accepted card selectors 1..31 (folders 00_..30_)
 PACK_ANSWER = ["accept", "busy", "range", "playing", "card job", "module", "fault", "not ready", "malformed"]
@@ -215,8 +226,15 @@ def _engine_file():
     return engine_file
 
 
-def engine_check(blob, *, app_build=None):
-    """Validate CRE3 USB eligibility, or legacy CRE2 files for older firmware.
+def engine_check(blob, *, app_build=None, unit=False, chunked=False, static=False):
+    """Validate CRE3 USB eligibility, or legacy CRE2 files for older firmware. With chunked, or with unit
+    (app_build is the connected unit's) when that build installs in chunks (cre3_check.usb_route), a CRE3 file above
+    15,360 bytes is checked up to the card bound (28,672 bytes); with unit and a build without chunks it is refused
+    with the card-reader advice.
+
+    With no app_build the released minimum build is meant (cre3_check.firmware_gates): a file that needs a later build (format
+    minor 2, FM 3, step tools, more than 32 sound slots) is refused. static=True skips the build gates only, for the CLI before
+    the unit is asked (engine_put checks again with the unit's build).
 
     Static eligibility does not grant runtime admission on the connected unit.
     """
@@ -229,10 +247,14 @@ def engine_check(blob, *, app_build=None):
         if blob[:4] == b'CRE3':
             if not production:
                 raise ValueError(f"CRE3 engine files require firmware {release} or newer.")
-            info=cre3_check.check(blob)
-            ui_min=policy.get('ui_minimum_app_build',policy['minimum_app_build'])
-            if app_build is not None and info.get('ui_capabilities') and app_build<ui_min:
-                raise ValueError(f"Engine UI declarations require application build {ui_min} or newer.")
+            large = len(blob) > policy['usb_max_bytes']
+            if large and unit and cre3_check.usb_route(len(blob), app_build) != 'chunked':
+                raise ValueError(f"{len(blob)} bytes: firmware build {app_build} installs engine files of at most "
+                                 f"{policy['usb_max_bytes']} bytes over USB; copy the file to the engines folder of "
+                                 "the card with a card reader")
+            info=cre3_check.check(blob, card=large and (chunked or unit))
+            if not static:
+                cre3_check.firmware_gates(info,app_build)         # the build gates of the policy: shared with the public catalogue (engine_catalogue.py)
             return info
         if blob[:4] == b'CRE2' and cre3_firmware:
             refused_release=release if production else policy.get('cre2_refusal_release',release)
@@ -321,14 +343,17 @@ class Card:
     """cmd 10 over a transport: xfer(msg, cmd) sends one SysEx and returns the reply starting with PRE + cmd (or
     None). The fd transport below talks to a unit; the emulator tests pass their own.
     Inventory reads use their own streaming nonce and bounded row polls."""
-    def __init__(self, xfer, poll=lambda: None, polls=400):
+    def __init__(self, xfer, poll=lambda: None, polls=400, build=None):
         self.xfer, self.poll, self.polls = xfer, poll, polls
+        self.state = None               # the state of the last decoded status reply
+        self.build = build      # optional callable returning the unit's application build (see engine_put)
         self._inventory_nonce = 0
 
     def req(self, body):
         st = parse_status(self.xfer(PRE + bytes([CARD]) + body + b"\xF7", CARD))
         if st["sub"] != body[0]:
             raise CardError(f"reply for sub {st['sub']:#04x}, expected {body[0]:#04x}")
+        self.state = st["state"]
         return st
 
     def must(self, body, what):
@@ -394,11 +419,24 @@ class Card:
         self.req(b"\x7F")
         return size, crc
 
-    def engine_put(self, blob, name):
-        """cmd 10 0E: the engine file 1:/engines/name.dse = blob (staged and read back as card write; the unit checks
+    def engine_put(self, blob, name, app_build=None):
+        """Build gate: the same engine_check the CLI runs against the unit's application build. The build is the
+        explicit app_build argument, else self.build() (card_main passes a reader of the unit's version reply; the
+        xfer transport cannot carry that query), else unknown. With an unknown build the released minimum build is meant: every file that needs a later build (format minor 2, which
+        includes FM 3 and every step tool file, and more than 32 sound slots) is refused; other files are checked as before.
+        cmd 10 0E: the engine file 1:/engines/name.dse = blob (staged and read back as card write; the unit checks
         the whole-file CRC-32 and container header, writes name.dst, reads it back, renames over name.dse with the old
-        one as name.dso), then read back from the card (10 0F). Returns (size, CRC)."""
-        engine_check(blob)
+        one as name.dso), then read back from the card (10 0F). Returns (size, CRC). A file above ENGINE_MAX goes in
+        chunks (engine_put_chunked, on application build app_build)."""
+        reader = getattr(self, 'build', None)      # a Card made without __init__ (test doubles) has no reader
+        if app_build is None and reader is not None:
+            app_build = reader()
+        if len(blob) > ENGINE_MAX:
+            return self.engine_put_chunked(blob, name, app_build=app_build)
+        if app_build is not None:
+            engine_check(blob, app_build=app_build)
+        else:
+            engine_check(blob)                     # no unit build known: the released minimum build (gated files are refused)
         self.stage(blob, name, b"\x0E")
         back = self.readback(len(blob))
         if back != blob:
@@ -406,6 +444,79 @@ class Card:
             raise CardError("staged copy differs; nothing was written to the card")
         self.must(b"\x03", "commit")
         self.wait("engine file")
+        size, crc = self.engine_verify(name)
+        if (size, crc) != (len(blob), zlib.crc32(blob)):
+            raise CardError(f"card file {name.lower()}.dse: {size} bytes CRC {crc:08x}, expected {len(blob)} bytes CRC "
+                            f"{zlib.crc32(blob):08x}")
+        self.req(b"\x7F")
+        return size, crc
+
+    def engine_put_chunked(self, blob, name, chunk=ENGINE_CHUNK, progress=lambda done, size: None, app_build=None):
+        """cmd 10 15: an engine file of up to ENGINE_BIG_MAX bytes in chunks of at most ENGINE_CHUNK: each chunk is
+        staged, read back through 7D and handed over (10 16; the last one with the commit 03); the unit checks the
+        running CRC and the CRE3 file chunk by chunk, appends each chunk to name.dst and reads it back, and at the end
+        reads name.dst whole for its CRC before the renames. Then read back from the card (10 0F). Returns (size, CRC).
+        The gate is the application build alone (app_build, from the version query, at least
+        usb_chunked_min_app_build of the USB policy): older firmware is refused before anything is sent. A session
+        left by an earlier host (staging or done) is ended (10 7F) before 10 15, and this one is ended on any
+        failure while the unit is staging or done, so the module area is free again."""
+        if not 0 < chunk <= ENGINE_CHUNK or len(blob) > ENGINE_BIG_MAX:
+            raise ValueError(f"{len(blob)} bytes in chunks of {chunk}: at most {ENGINE_BIG_MAX} in chunks of "
+                             f"1..{ENGINE_CHUNK}")
+        engine_check(blob, chunked=True, app_build=app_build)
+        first = 64 + 8 * blob[26]       # the unit checks the header and the control records in the first chunk
+        if min(chunk, len(blob)) < first:
+            raise ValueError(f"the first chunk must hold the header and control records: at least {first} bytes")
+        import cre3_check
+        least = cre3_check.policy().get("usb_chunked_min_app_build")
+        if least is None or type(app_build) is not int or app_build < least:
+            raise CardError(f"this firmware installs engine files of at most {ENGINE_MAX} bytes over USB; copy the "
+                            f"{len(blob)}-byte file to the engines folder of the card with a card reader")
+        if self.req(b"\x00")["state"] in (1, CW_DONE):
+            self.req(b"\x7F")          # an abandoned session: never hand its staged bytes over
+        try:
+            return self._engine_put_chunked(blob, name, chunk, progress)
+        except BaseException:
+            if self.state in (1, CW_DONE):
+                with contextlib.suppress(CardError, OSError):
+                    self.req(b"\x7F")
+            raise
+
+    def _engine_put_chunked(self, blob, name, chunk, progress):
+        self.must(b"\x15" + engine_name(name) + p7(len(blob), 3) + p7(zlib.crc32(blob), 5), "begin")
+        for base in range(0, len(blob), chunk):
+            part = blob[base:base + chunk]
+            for off in range(0, len(part), PER_MSG):
+                piece = part[off:off + PER_MSG]
+                st = self.must(b"\x02" + p7(base + off, 3) + b"".join(bytes((b >> 4, b & 0x0F)) for b in piece),
+                               f"piece at {base + off}")
+                if st["got"] != base + off + len(piece):
+                    raise CardError(f"piece at {base + off}: unit has {st['got']} bytes")
+            if self.readback(len(part)) != part:
+                raise CardError(f"staged chunk at {base} differs; the card keeps the old {name.lower()}.dse")
+            if base + len(part) == len(blob):
+                try:
+                    self.must(b"\x03", "commit")
+                except CardError as e:
+                    if str(e).startswith("bad status reply"):
+                        # the request went out and its reply did not come: the commit may have landed
+                        raise CardError(f"commit: no reply from the unit, the outcome is unknown ({e}); list the "
+                                        f"card for {name.lower()}.dse before retrying") from e
+                    raise
+                self.wait("engine file")
+                progress(len(blob), len(blob))
+                break
+            self.must(b"\x16", f"chunk at {base}")
+            for _ in range(self.polls):
+                st = self.req(b"\x00")
+                if st["state"] == 1 and st["got"] == base + len(part):
+                    break
+                if st["state"] != 2:
+                    raise CardError(f"chunk at {base}: {describe(st)}")
+                self.poll()
+            else:
+                raise CardError(f"chunk at {base}: no result after {self.polls} polls")
+            progress(base + len(part), len(blob))
         size, crc = self.engine_verify(name)
         if (size, crc) != (len(blob), zlib.crc32(blob)):
             raise CardError(f"card file {name.lower()}.dse: {size} bytes CRC {crc:08x}, expected {len(blob)} bytes CRC "
@@ -708,7 +819,12 @@ def app_build(fd):
 
 def card_main(args):
     if args and args[0] in ("pack-load","input","trace"):
-        import private_host_io
+        try:
+            import private_host_io
+        except ModuleNotFoundError as e:
+            if e.name != "private_host_io":
+                raise
+            sys.exit(f"{args[0]}: not available in the public export (private host tooling is not shipped)")
         return private_host_io.main(args)
     if len(args) < 2 or args[0] not in ("write", "delete", "verify", "list", "engine", "engstatus", "engine-put",
                                         "engine-verify"):
@@ -725,7 +841,15 @@ def card_main(args):
         except ValueError as e:
             sys.exit(f"{rest[0]}: {e}")
     elif op == "engine-put":
-        check_only = dev == "--check"
+        check_only = dev == "--check" or dev.startswith("--check=")
+        target = None
+        if check_only:
+            import cre3_check
+            target = cre3_check.policy()["minimum_app_build"]
+            if dev != "--check":
+                if not dev[8:].isdigit():
+                    sys.exit(__doc__)
+                target = int(dev[8:])
         if not 1 <= len(rest) <= 2:
             sys.exit(__doc__)
         with open(rest[0], "rb") as stream:
@@ -735,10 +859,13 @@ def card_main(args):
             engine_name(name)
             if check_only:
                 import cre3_check
-                info = engine_check(blob, app_build=cre3_check.policy()["minimum_app_build"])
-                print(f"{name}.dse: {info['engine_format']}, {len(blob)} bytes, static checks passed")
+                info = engine_check(blob, app_build=target, chunked=True)
+                print(f"{name}.dse: {info['engine_format']}, {len(blob)} bytes, static checks passed"
+                      + ("" if len(blob) <= ENGINE_MAX else
+                         f"; over USB only on firmware build {cre3_check.policy().get('usb_chunked_min_app_build')} "
+                         "or newer (in chunks), else with a card reader"))
                 return
-            engine_check(blob)
+            engine_check(blob, chunked=True, static=True)      # the unit's build gates run when the build is read (Card.engine_put)
         except ValueError as e:
             sys.exit(f"{rest[0]}: {e}")
     elif op == "engine-verify":
@@ -775,7 +902,9 @@ def card_main(args):
         sys.exit(__doc__)
     fd = os.open(dev, os.O_RDWR | os.O_NONBLOCK)
     try:
-        card = Card(fd_xfer(fd), poll=lambda: time.sleep(0.05), polls=600)
+        built = []
+        card = Card(fd_xfer(fd), poll=lambda: time.sleep(0.05), polls=600,
+                    build=lambda: built[0] if built else built.append(app_build(fd)) or built[0])
         if op == "write":
             size, crc = card.write(blob, name)
             print(f"wrote 1:/modules/{name.lower()}.mod: {size} bytes, CRC {crc:08x}, read back from the card and matched")
@@ -797,8 +926,14 @@ def card_main(args):
             card.req(b"\x7F")
             print(f"1:/engines/{name}.dse: {size} bytes, CRC {crc:08x} (the job settled {name}.dst / {name}.dso first)")
         elif op == "engine-put":
-            engine_check(blob, app_build=app_build(fd))
-            size, crc = card.engine_put(blob, name)
+            build = card.build()
+            engine_check(blob, app_build=build, unit=True)
+            if len(blob) > ENGINE_MAX:
+                size, crc = card.engine_put_chunked(blob, name, app_build=build, progress=lambda done, total: print(
+                    f"{done} of {total} bytes on the card as {name}.dst (checked and read back)"
+                    if done < total else f"{total} bytes: checked, renamed to {name}.dse", flush=True))
+            else:
+                size, crc = card.engine_put(blob, name)
             print(f"wrote 1:/engines/{name}.dse: {size} bytes, CRC {crc:08x}, read back from the card and matched "
                   "(a pack pointing to it loads it from its next load)")
         else:

@@ -5,6 +5,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {createServer} from 'node:http';
 // Process-group inspection below is Linux-specific. Keep unsupported hosts on
 // the explicit browser-test skip path before starting children or reading /proc.
 const groupSupported=(platform,exists)=>platform==='linux' && exists('/proc/self/stat');
@@ -47,7 +48,7 @@ async function shutdownBrowser(child,closed,requestClose) {
  }
  assert.equal(ownedLiveGroup(child.pid),false,'owned browser process group did not stop');
  // close also waits for the wrapper's inherited stderr pipe, unlike exit.
- await Promise.race([closed,pause(1000).then(()=>{throw Error('browser stdio did not close');})]);
+ await Promise.race([closed,pause(5000).then(()=>{throw Error('browser stdio did not close');})]);
 }
 async function cleanupRegression() {
  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'loader-cleanup-'));
@@ -70,10 +71,27 @@ if(process.argv.includes('--cleanup-only'))process.exit(0);
 const chrome=process.env.CHROME || '/usr/bin/google-chrome';
 if(!fs.existsSync(chrome)) {console.log('Chrome unavailable; browser smoke skipped.');process.exit(0);}
 const fixturePath=process.env.ENGINE_FIXTURE || new URL('../web/engines/fm.dse',import.meta.url);
-const fixture=fs.existsSync(fixturePath)?Array.from(fs.readFileSync(fixturePath)):null;
+// The install cases model a USB-size file of format minor 0 or 1 on a 0.3.2 unit. The shipped fm.dse 3.0.1 (25,600 bytes,
+// format minor 2) is not one: it is skipped here unless named by ENGINE_FIXTURE, and its chunked route is tested in
+// test_web_loader_card_only.mjs and test_web_loader_chunked.mjs.
+const usbFixture=bytes=>bytes.length<=15360 && [0,1].includes(bytes[6]|bytes[7]<<8);
+const fixture=fs.existsSync(fixturePath) && (process.env.ENGINE_FIXTURE || usbFixture(fs.readFileSync(fixturePath)))?Array.from(fs.readFileSync(fixturePath)):null;
 const fixtureEntry=fixture?{name:'FM',file:'fm.dse',sha256:createHash('sha256').update(Uint8Array.from(fixture)).digest('hex'),size:fixture.length,kind:fixture[24],version:[fixture[30],fixture[29],fixture[28]].join('.'),author:'km',licence:'MIT',status:'official'}:null;
+const fixtureDir=process.env.ENGINE_FIXTURE_DIR;
+const catalogue=JSON.parse(fs.readFileSync(new URL('../web/engines/index.json',import.meta.url),'utf8'));
+const fixtures=fixtureDir?Object.fromEntries(catalogue.engines.map(entry=>{
+ const bytes=fs.readFileSync(path.join(fixtureDir,entry.file));
+ assert.equal(bytes.length,entry.size,entry.file+' release size');
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),entry.sha256,entry.file+' release SHA-256');
+ assert.ok([0,1].includes(new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint16(6,true)),entry.file+' supported format minor');
+ return [entry.file,Array.from(bytes)];
+})):fixture?{'fm.dse':fixture}:{};
+const entries=fixtureDir?catalogue.engines:fixtureEntry?[fixtureEntry]:[];
+const fmFixture=fixtures['fm.dse'];
+const server=createServer((request,response)=>{response.setHeader('Content-Type','text/html; charset=utf-8');response.end(fs.readFileSync(new URL('../web/loader.html',import.meta.url),'utf8').replace('showPacks();\nloadCatalogue()', 'window.__catalogueTest={load:loadCatalogue,files:engineFiles,get promise(){return cataloguePromise;},set promise(v){cataloguePromise=v;},get build(){return appBuild;},set build(v){appBuild=v;}};\nshowPacks();\nloadCatalogue()'));});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'loader-browser-'));
-const child=spawn(chrome,['--headless','--no-sandbox','--disable-gpu','--remote-debugging-port=0',`--user-data-dir=${tmp}`,'about:blank'],{detached:true,stdio:['ignore','ignore','pipe']});
+const child=spawn(chrome,['--headless','--no-sandbox','--disable-gpu','--disable-background-timer-throttling','--remote-debugging-port=0',`--user-data-dir=${tmp}`,'about:blank'],{detached:true,stdio:['ignore','ignore','pipe']});
 const closed=new Promise((resolve,reject)=>{child.once('close',resolve);child.once('error',reject);});
 let ws,call;
 try {
@@ -87,12 +105,25 @@ try {
  const shim=`(() => {
  const p7=(v,n)=>Array.from({length:n},(_,i)=>Math.floor(v/2**(7*(n-1-i)))&127);
  const pre=[240,0,32,41,0,96];window.__sent=[];
- window.__fixture=${JSON.stringify(fixture)};window.__catalogueEntry=${JSON.stringify(fixtureEntry)};window.__catalogueRequests=0;window.__catalogueFailOnce=true;
- const oldFetch=window.fetch.bind(window);
+ window.__fixture=${JSON.stringify(fmFixture || null)};window.__fixtures=${JSON.stringify(fixtures)};window.__catalogueEntry=${JSON.stringify(entries[0] || null)};window.__entries=${JSON.stringify(entries)};window.__downloadRequests={};window.__downloadFailOnce=true;window.__catalogueRequests=0;window.__catalogueFailOnce=true;
+ const oldFetch=window.fetch.bind(window),originalTimeout=AbortSignal.timeout.bind(AbortSignal);
+ window.__fetchModes={};window.__timeoutCalls=[];
+ AbortSignal.timeout=ms=>{window.__timeoutCalls.push(ms);return originalTimeout(window.__fastTimeout?10:ms);};
  window.fetch=async(input,options)=>{
-  const url=String(input);
-  if(url.endsWith('engines/index.json')){window.__catalogueRequests++;if(window.__catalogueFailOnce){window.__catalogueFailOnce=false;return new Response('',{status:503});}return new Response(JSON.stringify({format:'engine-catalogue/1',engines:window.__catalogueEntry?[window.__catalogueEntry]:[]}));}
-  if(url.endsWith('engines/fm.dse') && window.__fixture)return new Response(Uint8Array.from(window.__fixture));
+  const url=String(input),mode=window.__fetchModes[url];
+  if(url.startsWith('engines/')) {
+   if(!(options?.signal instanceof AbortSignal))throw Error('missing fetch deadline');
+   if(mode==='timeout')return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>{window.__aborted=(window.__aborted||0)+1;reject(options.signal.reason);},{once:true}));
+   if(mode==='network') {delete window.__fetchModes[url];throw new TypeError('simulated network loss');}
+   if(mode==='503')return new Response('',{status:503});
+  }
+  if(url.endsWith('engines/index.json')){window.__catalogueRequests++;if(window.__catalogueFailOnce){window.__catalogueFailOnce=false;return new Response('',{status:503});}return new Response(JSON.stringify({format:'engine-catalogue/1',engines:window.__entries}));}
+  const file=url.split('/').at(-1);
+  if(url.includes('engines/') && window.__fixtures[file]) {
+   window.__downloadRequests[file]=(window.__downloadRequests[file]||0)+1;
+   if(file==='fm.dse' && window.__downloadFailOnce){window.__downloadFailOnce=false;return new Response('',{status:503});}
+   return new Response(Uint8Array.from(window.__fixtures[file]));
+  }
   return oldFetch(input,options);
  };
  window.__engineFiles={};let stage=new Uint8Array(),engineName='',phase=0,job=0,got=0,size=0,crc=0;
@@ -128,18 +159,23 @@ try {
  Object.defineProperty(navigator,'requestMIDIAccess',{value:async()=>({inputs:new Map([['in',input]]),outputs:new Map([['out',output]]),addEventListener(t,f){window.__listeners.add(f);},removeEventListener(t,f){window.__listeners.delete(f);}})});
  })();`;
  await call('Page.addScriptToEvaluateOnNewDocument',{source:shim});
- const url=new URL('../web/loader.html',import.meta.url).href;
+ const url=`http://127.0.0.1:${server.address().port}/loader.html`;
  await call('Page.navigate',{url});
  const evaluate=async expression=>{const value=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(value.exceptionDetails)throw Error(value.exceptionDetails.exception?.description || value.exceptionDetails.text);return value.result.value;};
  for(let i=0;i<50;i++){if(await evaluate('!!document.getElementById("connect")?.onclick'))break;await new Promise(r=>setTimeout(r,50));}
  assert.equal(await evaluate('document.title'),'Arrhythmia: loader');
  for(let i=0;i<50;i++){if(await evaluate('window.__catalogueRequests===1'))break;await pause(10);}
  assert.equal(await evaluate('document.querySelectorAll("#module-grid button").length'),32);
+ assert.match(await evaluate('document.getElementById("log").textContent'),/catalogue.*HTTP 503/);
  await evaluate('document.getElementById("connect").click()');
- for(let i=0;i<100;i++){if(await evaluate('document.querySelectorAll("#packs button:not(:disabled)").length===1'))break;await new Promise(r=>setTimeout(r,50));}
+ for(let i=0;i<600;i++){if(await evaluate('document.querySelectorAll("#packs button:not(:disabled)").length===1'))break;await new Promise(r=>setTimeout(r,50));}
  assert.equal(await evaluate('document.querySelectorAll("#packs button").length'),32);
- assert.equal(await evaluate('document.querySelectorAll("#packs button:not(:disabled)").length'),1);
+ assert.equal(await evaluate('document.querySelectorAll("#packs button:not(:disabled)").length'),1,JSON.stringify({status:await evaluate('document.getElementById("status").textContent'),log:await evaluate('document.getElementById("log").textContent'),errors}));
  assert.equal(await evaluate('window.__catalogueRequests'),2,'next card scan must retry the failed catalogue fetch');
+ if(fmFixture) {
+  assert.match(await evaluate('document.getElementById("engines").textContent'),/fm.dse.*HTTP 503/);
+  assert.equal(await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length'),0);
+ }
  assert.match(await evaluate('document.querySelectorAll("#packs button")[6].textContent'),/Å <img src=x>/);
  assert.equal(await evaluate('document.querySelectorAll("#packs img").length'),0);
  await evaluate('document.querySelectorAll("#packs button")[6].click()');
@@ -191,19 +227,27 @@ try {
  assert.equal(await evaluate('window.__sent.length'),before+3,'explicit reconciliation reads status only');
  assert.equal(await evaluate('document.getElementById("scan").disabled'),false);
  assert.equal(await evaluate('document.getElementById("write").disabled'),true,'resolved UNKNOWN still requires a fresh card scan');
- if(fixture) {
+ if(fmFixture) {
   await evaluate(`window.confirm=()=>true;window.__row[3]=1;window.__row[4]=1;window.__row[6]=1;document.getElementById('scan').click()`);
   for(let i=0;i<100;i++){if(await evaluate(String.raw`!!document.querySelector("button[data-engine-file=\"fm.dse\"]:not(:disabled)")`))break;await pause(20);}
   assert.match(await evaluate('document.getElementById("engines").textContent'),/FM.*official/);
   assert.equal(await evaluate(String.raw`document.querySelector("button[data-engine-file=\"fm.dse\"]").disabled`),false,JSON.stringify({ui:await evaluate('JSON.stringify({scan:document.getElementById("scan").disabled,check:document.getElementById("check").disabled,engines:document.getElementById("engines").textContent,local:document.getElementById("engine-local-status").textContent,status:document.getElementById("status").textContent})'),errors}));
   await evaluate(String.raw`document.querySelector("button[data-engine-file=\"fm.dse\"]").click()`);
   for(let i=0;i<300;i++){if(await evaluate('document.getElementById("status").textContent.includes("fm.dse written and verified")'))break;await pause(20);}
-  assert.equal(await evaluate('window.__engineFiles.fm?.length'),fixture.length,await evaluate('JSON.stringify({status:document.getElementById("status").textContent,log:document.getElementById("log").textContent,sent:window.__sent.slice(-4)})'));
+  assert.equal(await evaluate('window.__engineFiles.fm?.length'),fmFixture.length,await evaluate('JSON.stringify({status:document.getElementById("status").textContent,log:document.getElementById("log").textContent,sent:window.__sent.slice(-4)})'));
   assert.match(await evaluate('document.getElementById("status").textContent'),/fm.dse written and verified/);
   assert.equal(await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length'),1);
+  assert.equal(await evaluate('window.__downloadRequests["fm.dse"]'),2,'next scan retries failed download');
+  for(const entry of entries.filter(entry=>entry.file!=='fm.dse'))assert.equal(await evaluate(`window.__downloadRequests['${entry.file}']`),1,'successful download stays cached');
+  for(const entry of entries.filter(entry=>entry.file!=='fm.dse')) {
+   await evaluate(`document.querySelector('button[data-engine-file="${entry.file}"]').click()`);
+   for(let i=0;i<300;i++){if(await evaluate(`document.getElementById('status').textContent.includes('${entry.file} written and verified')`))break;await pause(20);}
+   assert.equal(await evaluate(`window.__engineFiles['${entry.file.slice(0,-4)}']?.length`),entry.size);
+   assert.match(await evaluate('document.getElementById("status").textContent'),new RegExp(entry.file+' written and verified'));
+  }
   // Repaired header CRCs ensure budget/class failures exercise the shared checker.
   await evaluate(`window.__choose=async(bytes,name)=>{const input=document.getElementById('engine-file'),dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(bytes)],name));input.files=dt.files;input.dispatchEvent(new Event('change'));};window.__fixHeader=b=>{const d=new DataView(b.buffer),H=d.getUint16(4,true);d.setUint32(60,0,true);d.setUint32(60,ML.crc32(b.subarray(0,H)),true);return b;};`);
-  for(const [field,value,reason] of [[52,0,'check 13'],[24,128,'check 16']]) {
+  for(const [field,value,reason] of [[52,0,'check 13'],[24,128,'check 16'],[6,2,'check 1']]) {
    const writes=await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length');
    await evaluate(`{const b=Uint8Array.from(window.__fixture);if(${field}===52)new DataView(b.buffer).setUint32(52,${value},true);else b[${field}]=${value};window.__choose(window.__fixHeader(b),'bad.dse');}`);
    for(let i=0;i<50;i++){if(await evaluate('document.getElementById("engine-local-status").textContent.includes('+JSON.stringify(reason)+')'))break;await pause(10);}
@@ -212,23 +256,102 @@ try {
   }
   const blocked=await evaluate(`(async()=>{let writes=0;try{await LL.put({run(){writes++;}},Uint8Array.from(window.__fixture),7400,{file:'fm.dse',entry:{...window.__catalogueEntry,sha256:'0'.repeat(64)}});}catch(e){return {writes,error:e.message};}return {writes};})()`);
   assert.equal(blocked.writes,0);assert.match(blocked.error,/catalogue identity/);
-  await evaluate(`window.__choose(window.__fixture,'custom.dse')`);
+  await evaluate(`{const dt=new DataTransfer();dt.items.add(new File([window.__fixHeader(Uint8Array.from(window.__fixture).map((v,i)=>i===6?1:v))],'custom.dse'));document.getElementById('engine-drop').dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}));}`);
   for(let i=0;i<100;i++){if(await evaluate(String.raw`!!document.querySelector("button[data-engine-file=\"custom.dse\"]")`))break;await pause(10);}
   assert.match(await evaluate('document.getElementById("engine-local-status").textContent'),/not reviewed.*DSP code/);
   await evaluate(String.raw`document.querySelector("button[data-engine-file=\"custom.dse\"]").click()`);
   for(let i=0;i<300;i++){if(await evaluate('document.getElementById("status").textContent.includes("custom.dse written and verified")'))break;await pause(20);}
-  assert.equal(await evaluate('window.__engineFiles.custom?.length'),fixture.length);
-  assert.equal(await evaluate('window.__engineFiles.fm?.length'),fixture.length,'local filename must not overwrite FM');
+  assert.equal(await evaluate('window.__engineFiles.custom?.length'),fmFixture.length);
+  assert.equal(await evaluate('window.__engineFiles.custom[6]'),1,'local drop installs format minor 1');
+  assert.equal(await evaluate('window.__engineFiles.fm?.length'),fmFixture.length,'local filename must not overwrite FM');
   await evaluate(String.raw`document.querySelectorAll("#packs button")[6].click();document.querySelector("input[name=instrument][value=\"custom.dse\"]").click();document.getElementById("set-engine").click()`);
   for(let i=0;i<100;i++){if(await evaluate('document.getElementById("status").textContent.includes("Choice saved")'))break;await pause(20);}
   const pointers=await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===13).map(m=>String.fromCharCode(...m.slice(9,17).filter(x=>x)).toLowerCase())');
   assert.equal(pointers.at(-1),'custom');
-  console.log('Catalogue and local file: shared checks, hash before writes, own filenames, per-pack pointer and unreviewed DSP warning passed.');
- } else console.log('Catalogue/local fixture cases skipped: set ENGINE_FIXTURE or stage web/engines/fm.dse.');
+  const oldBuild=await evaluate(`(async()=>{try{await LL.checkAsset(Uint8Array.from(window.__fixture),null,7399);return 'accepted';}catch(e){return e.message;}})()`);
+  assert.match(oldBuild,/firmware 0.3.2 or newer/);
+  const badFileWrites=await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length');
+  for(const [bytes,name,reason] of [[[1,2,3],'bad.dse','size limit'],[fmFixture,'bad.bin','Choose a .dse']]) {
+   await evaluate(`window.__choose(${JSON.stringify(bytes)},${JSON.stringify(name)})`);
+   for(let i=0;i<100;i++){if(await evaluate('document.getElementById("engine-local-status").textContent.includes('+JSON.stringify(reason)+')'))break;await pause(10);}
+   assert.ok((await evaluate('document.getElementById("engine-local-status").textContent')).includes(reason));
+  }
+  assert.equal(await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length'),badFileWrites,'bad local files send no writes');
+  console.log(`Catalogue: ${entries.length} release engine installs; local minor-1 drop install; 5 local refusals; build 7399 refusal; SHA mismatch before writes; per-pack pointer; catalogue/download HTTP503 retries passed.`);
+ } else console.log('Catalogue/local fixture cases skipped: set ENGINE_FIXTURE to a USB-size engine file of format minor 0 or 1.');
+ if(entries.length===3) {
+  const retryCases=await evaluate(`(async()=>{
+   const state=window.__catalogueTest,originalEntries=window.__entries,originalBuild=state.build,local=state.files.get('custom.dse');
+   const reset=()=>{state.promise=null;state.files.clear();if(local)state.files.set('custom.dse',local);window.__fetchModes={};};
+   const counts=()=>({...window.__downloadRequests,index:window.__catalogueRequests});
+   const results={};
+   try {
+    reset();window.__entries=originalEntries.map(entry=>entry.file==='fm.dse'?{...entry,sha256:'0'.repeat(64)}:entry);
+    window.__fetchModes['engines/formant.dse']='network';
+    await state.load();const bad=state.files.get('fm.dse'),healthy=state.files.get('rings.dse'),first=counts();
+    window.__entries=originalEntries.map(entry=>entry.file==='rings.dse'?{...entry,name:'Renamed rings'}:entry);
+    await state.load();const second=counts();await state.load();const third=counts();
+    results.integrity={terminal:!!bad.error && !bad.retryable,same:bad===state.files.get('fm.dse'),fm:second['fm.dse']-first['fm.dse'],rings:second['rings.dse']-first['rings.dse'],healthySame:healthy===state.files.get('rings.dse'),formant:second['formant.dse']-first['formant.dse'],settled:third.index===second.index};
+    reset();window.__entries=originalEntries;state.build=7399;await state.load();const policy=counts();state.build=7400;await state.load();
+    results.policy={refused:[...state.files.values()].filter(item=>item.origin==='catalogue').every(item=>!!item.error && !item.retryable),cached:JSON.stringify(counts())===JSON.stringify(policy)};
+    reset();window.__fetchModes['engines/fm.dse']='503';await state.load();const beforeRemoval=counts(),kept=state.files.get('rings.dse');
+    window.__entries=originalEntries.filter(entry=>entry.file!=='fm.dse');await state.load();const removed=counts();await state.load();
+    results.removed={gone:!state.files.has('fm.dse'),healthySame:kept===state.files.get('rings.dse'),localSame:local===state.files.get('custom.dse'),healthyFetches:removed['rings.dse']-beforeRemoval['rings.dse'],settled:counts().index===removed.index};
+    reset();window.__entries=originalEntries;window.__fastTimeout=true;window.__fetchModes['engines/index.json']='timeout';await state.load();const indexRetry=state.promise===null;
+    delete window.__fetchModes['engines/index.json'];window.__fetchModes['engines/fm.dse']='timeout';await state.load();
+    const assetRetry=state.files.get('fm.dse')?.retryable;delete window.__fetchModes['engines/fm.dse'];await state.load();
+    results.timeouts={indexRetry,assetRetry,aborted:window.__aborted,deadline:window.__timeoutCalls.every(ms=>ms===30000),recovered:!!state.files.get('fm.dse')?.asset};
+    return results;
+   } finally {window.__entries=originalEntries;window.__fetchModes={};window.__fastTimeout=false;state.build=originalBuild;}
+  })()`);
+  assert.deepEqual(retryCases.integrity,{terminal:true,same:true,fm:0,rings:0,healthySame:true,formant:1,settled:true});
+  assert.deepEqual(retryCases.policy,{refused:true,cached:true});
+  assert.deepEqual(retryCases.removed,{gone:true,healthySame:true,localSame:true,healthyFetches:0,settled:true});
+  assert.deepEqual(retryCases.timeouts,{indexRetry:true,assetRetry:true,aborted:2,deadline:true,recovered:true});
+  const scanWrites=await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length');
+  await evaluate(`window.__catalogueTest.promise=null;window.__fastTimeout=true;window.__fetchModes['engines/index.json']='timeout';document.getElementById('scan').click()`);
+  for(let i=0;i<600;i++){if(await evaluate('window.__aborted===3 && !document.getElementById("scan").disabled'))break;await pause(50);}
+  assert.equal(await evaluate('window.__aborted'),3,'scan exercised stalled catalogue fetch');
+  assert.equal(await evaluate('document.getElementById("scan").disabled'),false,'aborted fetch releases card action UI');
+  assert.equal(await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length'),scanWrites,'timeout scan sends no writes');
+  await evaluate('window.__fastTimeout=false;window.__fetchModes={}');
+  console.log('Review regressions: integrity/policy refusals cached; only failed network entry retried; removed failure pruned; local/successful entries retained; index and asset timeouts abort and recover; stalled scan releases UI without writes.');
+ }
+ // Native Web Locks, with fake ports only. Simulate already-open legacy code
+ // and a future new-name-only holder as independent concurrent lock clients.
+ const lockCases=await evaluate(`(async()=>{
+  const access={addEventListener(){},removeEventListener(){}};
+  let opens=0;const port=id=>({id,connection:'open',open:async()=>{opens++;},close:async()=>{}});
+  const pair={input:port('lock-in'),output:port('lock-out')};
+  const old='circus-arrhythmia-card-midi-lock-out',current='arrhythmia-card-midi-lock-out';
+  const hold=async name=>{let release;await new Promise(resolve=>{navigator.locks.request(name,()=>new Promise(done=>{release=done;resolve();}));});return release;};
+  const available=name=>navigator.locks.request(name,{ifAvailable:true},lock=>!!lock);
+  const attempt=async()=>{const s=new ML.Session(access);try{await s.open(pair);await s.close();return 'opened';}catch(e){return e.kind;}};
+  const results=[];
+  let release=await hold(old);results.push(await attempt(),opens);release();
+  release=await hold(current);results.push(await attempt(),opens);results.push(await available(old));release();
+  const a=new ML.Session(access),b=new ML.Session(access);
+  const races=await Promise.allSettled([a.open(pair),b.open(pair)]);
+  results.push(races.filter(x=>x.status==='fulfilled').length,races.filter(x=>x.status==='rejected' && x.reason.kind==='busy').length);
+  results.push(await available(old),await available(current));
+  let finish;pair.output.close=()=>new Promise(resolve=>{finish=resolve;});
+  const winner=races[0].status==='fulfilled'?a:b,closing=winner.close();
+  results.push(await available(old),await available(current));finish();await closing;
+  results.push(await available(old),await available(current));
+  return results;
+ })()`);
+ assert.deepEqual(lockCases,['busy',0,'busy',0,true,1,1,false,false,false,false,true,true]);
+ console.log('Chrome native Web Locks: 6 migration cases passed (legacy holder, new holder, rollback, concurrent opens, delayed close, release).');
  assert.equal(errors.length,0,JSON.stringify(errors));
  console.log('Chrome: full page connects, streams actual pack mapping, renders Unicode/XSS safely, and sends no writes during scan.');
+} catch(error) {
+ console.error(error);
+ throw error;
 } finally {
  try {await shutdownBrowser(child,closed,call?()=>call('Browser.close'):null);}
- finally {if(ws)ws.close();}
- fs.rmSync(tmp,{recursive:true,force:true});
+ finally {
+  if(ws)ws.close();
+  await new Promise(resolve=>server.close(resolve));
+  if(!ownedLiveGroup(child.pid))fs.rmSync(tmp,{recursive:true,force:true});
+ }
 }

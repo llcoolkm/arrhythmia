@@ -4,11 +4,11 @@ The engine catalogue lists reviewed engines for track 8. You can also install a 
 
 Read the [engine interface](docs/user/engines-dev.md) before building an engine. Platform 1 uses engine classes 1 to 127; class 2 is reserved. Ask for a class allocation before submitting a new design. Experimental file classes 128 to 255 are refused by the standard host checker and web loader.
 
-Submit a pull request with the `.dse` file hosted in this repository and its catalogue entry. External download URLs are not supported. Add its entry to `web/engines/index.json`. Each entry has exactly these fields: `name`, `file`, `sha256`, `size`, `kind`, `version`, `author`, `licence` and `status`. Use `community` for a submitted engine. Give the author and licence accurately; source, build instructions and test results are useful supporting material.
+Submit a pull request with the `.dse` file hosted in this repository and its catalogue entry. External download URLs are not supported. Add its entry to `web/engines/index.json`. Each entry has exactly these fields: `name`, `file`, `sha256`, `size`, `kind`, `version`, `author`, `licence` and `status`, and optionally `install` (`usb` or `card`, which must agree with the size). Use `community` for a submitted engine. Give the author and licence accurately; source, build instructions and test results are useful supporting material.
 
 Include the assembled listing beside a new or updated `.dse` file, with the same basename and a `.lst` extension. The checker binds the listing words and addresses to the submitted engine body before applying the instruction-sequence rules. It does not independently disassemble the listing text; a maintainer must review that correspondence. Catalogue checks refuse deterministic forbidden-pattern findings. Unresolved execution-dependent rules remain for manual review; this catalogue rule does not change local-file admission or the firmware checks.
 
-The checks validate the file, its digest, the 15,360-byte install limit and the class range. A new design needs an unallocated class in 1 to 127. The listing check applies the public instruction-sequence rules. These checks do not add an entry automatically: a maintainer must review it before merging.
+The checks validate the file, its digest, the install limit and the class range. The USB install limit is 15,360 bytes; a larger file, up to 28,672 bytes, is a card install only and is listed with `install` set to `card` (`check3 --card`). A new design needs an unallocated class in 1 to 127. The listing check applies the public instruction-sequence rules. These checks do not add an entry automatically: a maintainer must review it before merging.
 
 Before submitting, run these author checks from the exported tools:
 

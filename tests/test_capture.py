@@ -1937,6 +1937,12 @@ midi, rate = sys.argv[1], 48000
 if len(sys.argv) > 2:
     open(sys.argv[2], "w").write(str(os.getpid()))
 chunk, start, hits, pos = 480, time.monotonic(), [], 0
+# Hits are rendered where the host SENT them, not where this process happens to notice the MIDI bytes: capture_align
+# fits the audio against the recorded host send times, and a starved process reading late would put onsets late and
+# explode the fitted drift. The sender (stamp_sends below) logs "send_ns hex" per send; a hit lands LAG s after its
+# stamp (a fixed latency, inside the 100 ms bound), at the same monotonic clock this process paces itself on.
+# Without CR_FAKE_STAMPS (or a stamp already in the past): where it is read.
+stamps, LAG = os.environ.get("CR_FAKE_STAMPS"), 0.08
 out = sys.stdout.buffer
 def tri(i):
     p = i % 64
@@ -1944,8 +1950,12 @@ def tri(i):
 while True:
     data = open(midi, "rb").read() if os.path.exists(midi) else b""
     n_on = sum(1 for i in range(0, len(data) - 2, 3) if data[i] == 0x9F)
+    ons = []
+    if stamps and os.path.exists(stamps):
+        ons = [int(l.split()[0]) for l in open(stamps).read().splitlines() if len(l.split()) == 2 and l.split()[1][:2] == "9f"]
     while len(hits) < n_on:
-        hits.append(pos)
+        at = round((ons[len(hits)] / 1e9 - start + LAG) * rate) if len(ons) > len(hits) else 0
+        hits.append(at if at >= pos else pos)
     buf = bytearray()
     for k in range(chunk):
         v = sum(tri(pos + k - h) for h in hits if 0 <= pos + k - h < 4096)
@@ -1957,6 +1967,29 @@ while True:
     time.sleep(max(0, start + pos / rate - time.monotonic()))
 '''
 
+_REAL_SEND_LOGGED = capture._send_logged
+
+
+def _stamped_send_logged(midi, rec, data):
+    """capture._send_logged that first logs the event's own host_send_start_ns (the very time capture_align fits the
+    audio against) to $CR_FAKE_STAMPS (test side only; production code is unchanged): the fake recorder places each
+    hit from that time, not from when it reads the bytes."""
+    path = os.environ.get("CR_FAKE_STAMPS")
+    if path:
+        with open(path, "a") as f:
+            f.write(f"{rec.get('host_send_start_ns', rec.get('host_ns', time.monotonic_ns()))} {bytes(data).hex()}\n")
+    return _REAL_SEND_LOGGED(midi, rec, data)
+
+
+capture._send_logged = _stamped_send_logged
+
+
+def stamp_sends(midi):
+    """Route the fake recorder's hit placement to the send stamps of this MIDI file (fresh log)."""
+    os.environ["CR_FAKE_STAMPS"] = midi + ".stamps"
+    open(midi + ".stamps", "w").close()
+
+
 FAST = ["--duration", "1.6", "--lead", "0.2", "--spacing", "0.4", "--note-off-after", "0.1", "--idle-before", "0",
         "--settle", "0"]
 
@@ -1965,6 +1998,7 @@ def live_args(d, midi, out, pidfile=None):
     rec = os.path.join(d, "fake_arecord.py")
     open(rec, "w").write(FAKE_RECORDER)
     cmd = f"{sys.executable} -I {rec} {midi}" + (f" {pidfile}" if pidfile else "")
+    stamp_sends(midi)
     unity_calibration(d, 2)
     return ["live", "--source", "triangle-positive", "--alsa-device", "fake", "--midi-device", midi,
             "--recorder-cmd", cmd, "--track-channel", "1", *PROTO_REQ, *FAST, "--out", out,
@@ -2423,6 +2457,7 @@ def test_calibrate_live_with_fakes(d):
     def run(cmd, out, *extra):
         midi = out + ".midi"
         open(midi, "wb").close()
+        stamp_sends(midi)
         return capture.main([cmd, "--source", "triangle-positive", "--midi-device", midi, "--recorder-cmd",
                              f"{sys.executable} -I {rec} {midi} - {gains}", *h5, "--out", out, *extra]
                             + (["--plain"] if cmd == "calibrate" else []))
@@ -2538,6 +2573,7 @@ def lv_args(d, name, *extra, pid=None):
     open(rec, "w").write(FAKE_RECORDER_H5)
     midi = os.path.join(d, name + ".midi")
     open(midi, "wb").close()
+    stamp_sends(midi)
     gains = f"0,0,1,{10 ** (IMB_DB / 20)!r}"
     argv = ["calibrate", "--source", "triangle-positive", "--midi-device", midi, "--recorder-cmd",
             f"{sys.executable} -I {rec} {midi} {pid or '-'} {gains}", "--alsa-device", "fake", "--format", "S32_LE",

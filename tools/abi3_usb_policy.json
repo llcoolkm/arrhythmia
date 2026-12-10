@@ -6,11 +6,19 @@
   "offered_capabilities": 32,
   "shim_crc32": 2960114900,
   "cycle_limit": 65626,
-  "max_bytes": 15360,
+  "usb_max_bytes": 15360,
+  "file_max_bytes": 28672,
+  "card_install_listed": true,
   "envelope_state": "measured",
   "release_version": "0.3.2",
   "minimum_app_build": 7400,
   "cre2_refused_from_app_build": 7388,
   "cre2_refusal_release": "0.3.1",
-  "ui_minimum_app_build": 7400
+  "ui_minimum_app_build": 7400,
+  "sound_slots_over_32_from_app_build": 7436,
+  "format_minor_2_from_app_build": 7448,
+  "step_tools_from_app_build": 7466,
+  "fm3_from_app_build": 7466,
+  "usb_chunked_min_app_build": 7442,
+  "catalogue_app_build": 7474
 }

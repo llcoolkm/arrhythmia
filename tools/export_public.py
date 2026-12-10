@@ -121,7 +121,8 @@ PUBLIC_DOCS = ("CONTRIBUTING-engines.md", "docs/README.md", "docs/user/README.md
                "docs/user/img/module-stars.png",
                "docs/user/img/module-snake.png",
                "docs/user/img/module-lights.png",
-               "docs/user/img/module-mole.png")
+               "docs/user/img/module-mole.png",
+               "docs/user/img/module-pong.png")
 # Developer reference (master, 2026-10-19): curated from the private notes under D7, one file by name.
 PUBLIC_DEV_DOCS = ("docs/dev/README.md", "docs/dev/hardware.md", "docs/dev/flashing.md",
                    "docs/dev/backup-and-recovery.md", "docs/dev/devkit-sysex.md", "docs/dev/modules-reference.md",
@@ -135,7 +136,9 @@ PUBLIC_TESTS = ("tests/fixtures/two-builds.json", "tests/test_web_installer.py",
                 "tests/test_capture.py", "tests/test_flash_mock.py", "tests/test_norbackup.py",
                 "tests/test_module_readback.py", "tests/test_web_modules.py", "tests/test_web_modules.mjs",
                 "tests/test_lowercase_host.py", "tests/test_engine_semver.py", "tests/test_engine_export.py",
-                "tests/test_web_loader.py", "tests/test_web_loader.mjs", "tests/test_web_loader_browser.mjs", "tests/test_web_loader_modules.mjs")
+                "tests/test_web_loader.py", "tests/test_web_loader.mjs", "tests/test_web_loader_browser.mjs", "tests/test_web_loader_modules.mjs",
+                "tests/test_web_loader_card_only.mjs", "tests/test_web_loader_catalogue_race.mjs", "tests/test_web_loader_chunked.mjs",
+                "tests/fixtures/fm3-small.dse")
 PUBLIC_DSP_SEQUENCE_TOOLS = ("tools/dsp/abi3/seqcheck.py", "tools/dsp/abi3/sequence_warning.py")
 # DSP emulator harness, patches and runners (GPL-3.0 directory): the owner ordered the emulator harness published on
 # 2026-11-13, superseding the 2026-10-19 keep-private decision for these files only; the rest of tools/dsp/ stays
@@ -179,11 +182,15 @@ PUBLIC_SRC = ("patches/src/arp.c", "patches/src/arp.h", "patches/src/pwrite.c",
               'patches/src/engctl_ui.c',
               'patches/src/engctl_ui.h',
               'patches/src/enginequery.h',
+              # FM 3.0.x sound page (arrhythmia.c includes fm3.c; core0feed.h and fm3core.h include fm3state.h).
+              'patches/src/fm3.c',
+              'patches/src/fm3core.h',
+              'patches/src/fm3state.h',
               # 0.2 ARM sources compiled by arrhythmia-firmware-arm-fm.
               "patches/src/core0feed.c", "patches/src/core0feed.h", "patches/src/fm_patch.h", "patches/src/tune_pitch.h",
               "patches/dspmeter.lst", "modules/paint.c", "modules/stars.c", "modules/module_common.h",
               "modules/snake.c", "modules/life.c", "modules/balls.c", "modules/euclid.c", "modules/rain.c",
-              "modules/mole.c", "modules/lights.c", "modules/pulse.c")
+              "modules/mole.c", "modules/lights.c", "modules/pulse.c", "modules/pong.c")
 # DSP voice source of arrhythmia-firmware 0.1.1 (build 7261): our assembly, generators, adapter, builder, the line
 # assembler frontend and its licence notices, and the test; exactly the files that tools/dspvoice/source-manifest.json
 # names, plus the manifest itself.
@@ -222,9 +229,10 @@ PUBLIC_DSPVOICE207LIVE = ("tools/dspvoice207live/build.py", "tools/dspvoice207li
                          "tests/test_dspvoice207live_source.py")
 PUBLIC_REL030_REBUILD = ("tools/rel030release/README.md", "tools/rel030release/source-manifest.json",
                         "tools/rel030release/test_release.py", "tools/rel030release/update_manifest.py")
-PUBLIC_RELEASE = ("release/devkit-tm-6013.json", "release/v0.1.0.json", "release/v0.1.1.json", "release/v0.2.0.json", "release/v0.2.1.json", "release/v0.2.2.json", "release/v0.3.0.json", "release/v0.3.1.json", "release/v0.3.2.json", "web/index.html", "web/modules.html", "web/loader.html", "web/module-assets.json", "web/engines/index.json", ".github/workflows/community-engine-check.yml")
+PUBLIC_RELEASE = ("release/devkit-tm-6013.json", "release/v0.1.0.json", "release/v0.1.1.json", "release/v0.2.0.json", "release/v0.2.1.json", "release/v0.2.2.json", "release/v0.3.0.json", "release/v0.3.1.json", "release/v0.3.2.json", "release/v0.3.3.json", "web/index.html", "web/modules.html", "web/bank.html", "web/loader.html", "web/module-assets.json", "web/engines/index.json", ".github/workflows/community-engine-check.yml", ".github/CODEOWNERS")
 ALLOW = (("LICENSE", "RELEASE-NOTES-0.1.0.md", "RELEASE-NOTES-0.1.1.md", "RELEASE-NOTES-0.2.0.md", "RELEASE-NOTES-0.2.1.md",
-          "RELEASE-NOTES-0.2.2.md", "RELEASE-NOTES-0.3.0.md", "RELEASE-NOTES-0.3.1.md", "RELEASE-NOTES-0.3.2.md") + PUBLIC_TOOLS + PUBLIC_SRC + PUBLIC_RELEASE
+          "RELEASE-NOTES-0.2.2.md", "RELEASE-NOTES-0.3.0.md", "RELEASE-NOTES-0.3.1.md", "RELEASE-NOTES-0.3.2.md",
+          "RELEASE-NOTES-0.3.3.md") + PUBLIC_TOOLS + PUBLIC_SRC + PUBLIC_RELEASE
          + PUBLIC_DOCS + PUBLIC_DEV_DOCS + PUBLIC_TESTS + PUBLIC_DSPVOICE + PUBLIC_DSPVOICE206 + PUBLIC_DSPVOICE207 + PUBLIC_DSPVOICE207RC
          + PUBLIC_DSPVOICE207REL + PUBLIC_DSPVOICE207M4 + PUBLIC_DSPVOICE207LIVE + PUBLIC_REL030_REBUILD)
 # Allow-listed files published under another name (source path -> published path). The public README is
@@ -791,7 +799,7 @@ def catalogue_engine(data, asset):
         if len(rows) != 1 or rows[0]["file"] != "fm.dse" or rows[0]["kind"] != 1:
             raise ValueError("exactly the reviewed FM catalogue entry is required (a catalogue of several engines "
                              "takes one --engine per entry)")
-        engine_catalogue.check_asset(rows[0], asset)
+        engine_catalogue.check_asset(rows[0], asset, engine_catalogue.catalogue_build())
         return rows[0]
     except (ValueError, KeyError, TypeError) as error:
         raise Refused(f"{WEB_ENGINE}: {error}") from None
@@ -820,7 +828,7 @@ def catalogue_engines(data, placed):
         if listed != sorted(placed):
             raise ValueError(f"the catalogue lists {listed}, the pinned engines are {sorted(placed)}")
         for row in rows:
-            engine_catalogue.check_asset(row, placed[row["file"]])
+            engine_catalogue.check_asset(row, placed[row["file"]], engine_catalogue.catalogue_build())
         return rows
     except (ValueError, KeyError, TypeError) as error:
         raise Refused(f"{WEB_CATALOGUE}: {error}") from None
@@ -900,7 +908,10 @@ PUBLIC_SOURCE_COMMENTS = {'patches/src/core01lz.h': (('Private C0Z1/C1Z1 storage
                                 ('Private test context, not a production qualification or policy '
                                  'grant.',
                                  'Test context, not a production qualification or policy grant.'),
-                                ('private parser context only;', 'parser context only;'))}
+                                ('private parser context only;', 'parser context only;')),
+ 'patches/src/cardwrite.c': (('(tests/test_usb_large.py test_list_does_not_open_a_chunked_session)', '(a list session test pins it)'),),
+ 'patches/src/core0feed.c': (('(tests/test_abi3_masked_publish.py pins the undetected case)', '(a test pins the undetected case)'),),
+ 'patches/src/notetap.c': (('(W3 and W3a, docs/core0-fm-bankview.md)', '(W3 and W3a)'),)}
 
 def curated_source(path, data):
     edits = PUBLIC_SOURCE_COMMENTS.get(path, ())

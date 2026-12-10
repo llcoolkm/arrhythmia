@@ -833,6 +833,9 @@ def main(target, spec_dir="patches"):
     with tempfile.TemporaryDirectory() as tmp:
         obj, text = os.path.join(tmp, "l.o"), os.path.join(tmp, "l.text")
         defs = [f"-D{d}" for d in cfg.get("defines", [])]
+        defs += [f"-D{d}" for d in os.environ.get("BL_EXTRA_DEFINES", "").split()]   # test-only images
+        if os.environ.get("BL_EXTRA_DEFINES"):
+            print("NOTE: extra defines from BL_EXTRA_DEFINES (test-only image):", os.environ["BL_EXTRA_DEFINES"], file=sys.stderr)
         if far:                               # pass 1: the far blob; the main blob is compiled with its key
             sys.path.insert(0, os.path.join(root, "tools"))
             import farblob

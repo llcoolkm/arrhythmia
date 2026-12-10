@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arrhythmia FM bank editor</title>
+<style>
+:root { --bg:#f6f5f2; --fg:#1d1d1b; --muted:#666; --card:#fff; --line:#d8d6d0; --ok:#1d7a3a; --bad:#b3261e;
+        --warn:#8a5a00; --accent:#2b5fb4; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#161615; --fg:#e8e6e1; --muted:#9a978f; --card:#20201e; --line:#3a3936;
+        --ok:#5cc27a; --bad:#ff7b72; --warn:#e0b050; --accent:#7aa7ff; }
+}
+:root[data-theme="dark"] { --bg:#161615; --fg:#e8e6e1; --muted:#9a978f; --card:#20201e; --line:#3a3936;
+        --ok:#5cc27a; --bad:#ff7b72; --warn:#e0b050; --accent:#7aa7ff; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; }
+main { max-width:760px; margin:0 auto; padding:24px 16px 64px; }
+h1 { font-size:1.4em; margin:0 0 4px; }
+h2 { font-size:1.05em; margin:0 0 8px; }
+.sub { color:var(--muted); margin:0 0 20px; }
+section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin:0 0 14px; }
+button, select, input { font:inherit; }
+button { padding:7px 14px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--fg);
+         cursor:pointer; }
+button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); font-weight:600; }
+button:disabled { opacity:.45; cursor:default; }
+select, input[type=number] { padding:6px; max-width:100%; background:var(--bg); color:var(--fg); border:1px solid var(--line);
+         border-radius:6px; }
+input[type=number] { width:5.5em; }
+input[type=range] { flex:1 1 140px; min-width:100px; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+.field { display:flex; gap:10px; align-items:center; margin:4px 0; }
+.field .name { flex:0 0 13em; max-width:45%; }
+.field .knob { color:var(--muted); font-size:.85em; }
+.ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+.mono { font-family:ui-monospace, monospace; font-size:.88em; overflow-wrap:anywhere; }
+#sound { width:100%; }
+#note { min-height:1.4em; }
+</style>
+</head>
+<body>
+<main>
+<h1>Arrhythmia FM bank editor</h1>
+<p class="sub">Edit the 64 sounds in an FM engine file (<span class="mono">fm.dse</span> 3.0.1) and save a new file. The sets and knobs are those of the sound page on the unit. This page reads the file you choose and gives you a new one. It does not talk to the unit, and nothing is uploaded.</p>
+
+<section>
+<h2>1. Choose the engine file</h2>
+<p>An FM engine file, <span class="mono">fm.dse</span> 3.0.1 (format minor 2, 64 sounds). Any file name works. Your file is not changed.</p>
+<div class="row"><input type="file" id="file"></div>
+<div id="fileinfo" class="mono"></div>
+<div id="fileerr" class="bad"></div>
+</section>
+
+<section id="editor" hidden>
+<h2>2. Choose a sound</h2>
+<p class="sub" style="margin-bottom:8px">Slot numbers are 0 to 63. A sound you changed is marked with *. A name is read from the file and is not changed here.</p>
+<select id="sound" size="10" aria-label="Sound"></select>
+<div class="row"><label for="copyto">Copy this sound to slot</label> <select id="copyto"></select>
+<button id="copy">Copy</button> <button id="revert">Undo edits of this sound</button></div>
+<div id="note" class="mono"></div>
+
+<h2 style="margin-top:14px">3. Edit it</h2>
+<div class="row" id="sets" role="group" aria-label="Set"></div>
+<div id="fields"></div>
+<p class="sub" style="margin:10px 0 0">Values outside the range are refused. A shaped sound that a project holds on its own is not changed by this file.</p>
+</section>
+
+<section id="saving" hidden>
+<h2>4. Save</h2>
+<div class="row"><button id="save" class="primary">Make new file</button> <a id="download" download="fm.dse" hidden>Download fm.dse</a> <span id="nochange" class="sub">No change: edit a sound first.</span></div>
+<div id="result" class="mono"></div>
+<div id="install" hidden>
+<p>This file needs firmware build 7466 or newer; older firmware refuses it and plays samples. A file of this size is larger than the 15,360 bytes that firmware 0.3.2 takes over USB in one piece. Install it with a card reader: copy it into the folder <span class="mono">engines</span> of the card as <span class="mono">fm.dse</span>. Or install it over USB with the <a href="loader.html">loader</a>, which sends it in chunks.</p>
+</div>
+</section>
+<p class="sub"><a href="index.html">Installer</a> &middot; <a href="loader.html">Module and engine loader</a></p>
+</main>
+
+<script>
+/* BANKCORE BEGIN */
+const BANK = (() => {
+'use strict';
+class Refused extends Error {}
+const need = (ok, message) => { if (!ok) throw new Refused(message); };
+
+const SOUNDS = 64, WORDS = 19, RECORD_BYTES = 56, SHIM_BYTES = 3 * 384;
+const BODY_CRC_AT = 12, HEADER_CRC_AT = 60;
+const NAME_TAG = 0x30, END_TAG = 0xFF;
+
+// ---- the sound record: 56 bytes, the range of every byte
+const RANGES = (() => {
+  const r = new Array(RECORD_BYTES).fill(null);
+  r[0] = [1, 1];
+  for (let k = 0; k < 4; k++) {
+    const b = 1 + 8 * k;
+    r[b] = [0, 127]; r[b + 1] = [0, 127]; r[b + 2] = [0, 127]; r[b + 3] = [0, 127];
+    r[b + 4] = [0, 127]; r[b + 5] = [0, 31]; r[b + 6] = [0, 63]; r[b + 7] = [0, 63];
+  }
+  r[33] = [0, 127]; r[34] = [0, 15]; r[35] = [0, 127]; r[36] = [0, 127]; r[37] = [0, 31]; r[38] = [0, 0]; r[39] = [0, 0]; r[40] = [0, 0];
+  for (let k = 0; k < 4; k++) { r[41 + 3 * k] = [0, 31]; r[42 + 3 * k] = [0, 0]; r[43 + 3 * k] = [0, 0]; }
+  r[53] = [0, 255]; r[54] = [0, 0]; r[55] = [0, 0];
+  return r;
+})();
+
+function checkRecord(rec) {
+  need(rec.length === RECORD_BYTES, 'a record has 56 bytes');
+  for (let p = 0; p < RECORD_BYTES; p++) need(rec[p] >= RANGES[p][0] && rec[p] <= RANGES[p][1], `record byte ${p} = ${rec[p]} outside ${RANGES[p][0]}..${RANGES[p][1]}`);
+  return rec;
+}
+
+// the write mask table of the engine, which follows the 64 records: per word the bits that must be zero
+const VMASK = (() => {
+  const out = [];
+  for (let w = 0; w < WORDS; w++) {
+    let mask = 0;
+    for (let j = 0; j < 3; j++) {
+      const p = 3 * w + j, hi = p === 0 ? 255 : p === RECORD_BYTES ? 0 : RANGES[p][1];
+      mask |= (~hi & 0xFF) << (8 * (2 - j));
+    }
+    out.push(mask);
+  }
+  return out;
+})();
+
+// ---- the fields of the sound page: five sets, the eight knobs of a set and its bank fields
+// set, name, label, record byte, first bit, bits (null: the whole byte), shown offset, knob number (0: a pad field)
+const SETS = ['op1', 'op2', 'op3', 'op4', 'voice'];
+const SET_LABELS = { op1: 'OP1', op2: 'OP2', op3: 'OP3', op4: 'OP4', voice: 'VOICE' };
+const FIELDS = [];
+function field(set, name, label, byte, shift, bits, shown, knob) {
+  const hi = bits === null ? RANGES[byte][1] : (1 << bits) - 1;
+  FIELDS.push({ set, name, label, byte, shift, bits, shown, knob, key: `${set}.${name}`, lo: shown, hi: hi + shown, mask: hi });
+}
+for (let k = 0; k < 4; k++) {
+  const names = ['level', 'attack', 'decay', 'sustain', 'release', 'coarse', 'fine', 'detune'];
+  const labels = ['level', 'attack', 'decay', 'sustain', 'release', 'ratio, whole part', 'ratio, fine part (64ths)', 'detune (32 is none)'];
+  names.forEach((n, j) => field(`op${k + 1}`, n, labels[j], 1 + 8 * k + j, 0, null, 0, j + 1));
+  field(`op${k + 1}`, 'vs', 'velocity sensitivity', 41 + 3 * k, 0, 3, 0, 0);
+  field(`op${k + 1}`, 'ks', 'key scaling', 41 + 3 * k, 3, 2, 0, 0);
+}
+[['feedback', 'feedback', 33], ['vel', 'velocity to brightness', 34], ['lfo_rate', 'LFO rate', 35], ['lfo_depth', 'LFO depth', 36],
+ ['lfo_delay', 'LFO delay', 37]].forEach(([n, l, b], j) => field('voice', n, l, b, 0, null, 0, j + 1));
+field('voice', 'algorithm', 'algorithm', 53, 0, 3, 1, 0);
+field('voice', 'lfo_wave', 'LFO wave', 53, 3, 2, 0, 0);
+field('voice', 'lfo_pitch', 'LFO to pitch', 53, 5, 1, 0, 0);
+field('voice', 'lfo_bright', 'LFO to brightness', 53, 6, 1, 0, 0);
+field('voice', 'lfo_volume', 'LFO to volume', 53, 7, 1, 0, 0);
+const BY_KEY = Object.fromEntries(FIELDS.map(f => [f.key, f]));
+
+const getField = (rec, f) => ((rec[f.byte] >> f.shift) & f.mask) + f.shown;
+function putField(rec, f, value) {
+  need(Number.isInteger(value) && value >= f.lo && value <= f.hi, `${f.key} = ${value} outside ${f.lo}..${f.hi}`);
+  const b = Uint8Array.from(rec);
+  b[f.byte] = (b[f.byte] & ~(f.mask << f.shift) & 0xFF) | ((value - f.shown) << f.shift);
+  return checkRecord(b);
+}
+
+// ---- CRC-32 (zlib) and SHA-256
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(b) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+const K256 = new Uint32Array([
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+function sha256(msg) {
+  const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+  const l = msg.length, n = ((l + 9 + 63) >> 6) << 6;
+  const buf = new Uint8Array(n); buf.set(msg); buf[l] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(n - 8, Math.floor(l / 0x20000000)); dv.setUint32(n - 4, (l << 3) >>> 0);
+  const w = new Uint32Array(64);
+  const rotr = (x, k) => (x >>> k) | (x << (32 - k));
+  for (let o = 0; o < n; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + 4 * i);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K256[i] + w[i]) >>> 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+  }
+  return Array.from(H, x => x.toString(16).padStart(8, '0')).join('');
+}
+
+// ---- the file
+const word = (d, at) => (d[at] << 16) | (d[at + 1] << 8) | d[at + 2];
+
+function names(d, h, tables, controls) {
+  const out = new Array(SOUNDS).fill(null);
+  let at = 64 + 8 * tables + 8 * controls;
+  while (at + 2 <= h && d[at] !== END_TAG) {
+    const tag = d[at], length = d[at + 1];
+    need(at + 2 + length <= h, 'the metadata runs past the header');
+    if (tag === NAME_TAG && length >= 2 && d[at + 2] < SOUNDS) {
+      let s = '';
+      for (let i = at + 3; i < at + 2 + length; i++) s += d[i] < 128 ? String.fromCharCode(d[i]) : '�';
+      out[d[at + 2]] = s;
+    }
+    at += 2 + length;
+  }
+  return out;
+}
+
+// ---- the checker of the project (tools/cre3_check.py: parse, check, validate_controls, check_fm3, parse_metadata) for what an FM file is:
+// format minor 2, queue ABI 0x302, platform 1, card mode. The numbers of the policy are those of tools/abi3_usb_policy.json.
+const POLICY = { platform: 1, offered: 32, grants: 7, shimCrc: 0xB06FC4D4, cycleLimit: 65626, fileMax: 28672 };
+const WINDOW_SIZES = { 0: 144, 1: 3072, 2: 3072, 3: 176, 4: 96, 5: 192 };
+const bit = (mask, i) => i < 32 && ((mask >>> i) & 1) === 1;
+const printable = (d, from, to) => { for (let i = from; i < to; i++) if (d[i] < 32 || d[i] > 126) return false; return true; };
+const popcount = x => { let n = 0; for (; x; x >>>= 1) n += x & 1; return n; };
+
+function sourceEntries(wanted) {
+  let todo = [];
+  for (let i = 0; i < 13; i++) if (bit(wanted, i)) todo.push(i);
+  let entries = popcount(wanted >>> 13);
+  while (todo.length) {
+    const base = Math.min(Math.min(...todo), 10);
+    todo = todo.filter(x => x < base || x >= base + 3);
+    entries++;
+  }
+  return entries;
+}
+
+// checks 25 and 26 (the sound descriptor, the set records and the page hues)
+function checkFm3(records, decoded, slots, choice, hasKeys, hasSounds, runs) {
+  const desc = records.filter((r, i) => decoded[i][0] === 7 && decoded[i][1] === 0);
+  const sets = records.map((r, i) => [r, decoded[i][0]]).filter(([r, kind]) => kind >= 8 && kind <= 11);
+  const other = decoded.some(d => d[1] === 2 && d[0] >= 2 && d[0] <= 4);
+  if (!desc.length) need(!sets.length, 'check 25: set records need a sound descriptor');
+  else {
+    const [, S, knobsPerSet, bank, rbytes, capacity, z1, z2] = desc[0];
+    need(desc.length === 1 && S >= 1 && S <= 5 && knobsPerSet === 8 && bank === 3 && rbytes === 1 + 11 * S && capacity >= 1 && capacity <= 7 && !z1 && !z2,
+         'check 25: sound descriptor bytes');
+    need(runs, 'check 25: a sound descriptor needs engine class 1, queue ABI 0x302 and the QUERY capability');
+    need(hasKeys && hasSounds, 'check 25: a sound descriptor needs the settings key and the sounds');
+    need(!other, 'check 25: no kind 2, 3 or 4 record on surface 2 with a sound descriptor');
+    const full = (1 << S) - 1;
+    let selectors = 0;
+    const used = new Array(S).fill(0), bits = new Array(S).fill(0), rows = Array.from({ length: S }, () => [0, 0]);
+    for (const [r, kind] of sets) {
+      if (kind === 8) {
+        selectors++;
+        need(selectors === 1 && !(r[1] || r[2] || r[3]) && r[4] === S && r[5] < S && !(r[6] & 0x88) && !r[7], 'check 25: set selector bytes');
+        continue;
+      }
+      const mask = r[1];
+      need(mask && !(mask & ~full & 0xFF), 'check 25: set mask');
+      if (kind === 9) {
+        const codes = [0, 1, 2, 3].map(j => (r[3] >> 2 * j) & 3).concat([0, 1, 2, 3].map(j => (r[4] >> 2 * j) & 3));
+        need(r[2] && !(r[5] & 0xF8) && !r[6] && !r[7] && codes.every((c, j) => !c || (r[2] >> j) & 1), 'check 25: set knob bytes');
+        for (let s = 0; s < S; s++) if ((mask >> s) & 1) { need(!(used[s] & r[2]), 'check 25: a knob of a set is in two records'); used[s] |= r[2]; }
+        continue;
+      }
+      const off = r[2], width = r[3], count = r[4];
+      need(kind === 11 ? (width === 1 && count === 1 && r[5] <= 1) : (width >= 1 && width <= 3 && count >= 2 && count <= Math.min(8, 1 << width) && r[5] < count),
+           'check 25: set field bytes');
+      need(off + width <= 24 && !(r[6] & 0x88) && !(r[7] & ~64 & 0xFF), 'check 25: set field bytes');
+      const field = ((1 << width) - 1) << off;
+      for (let s = 0; s < S; s++) {
+        if (!((mask >> s) & 1)) continue;
+        need(!(bits[s] & field), 'check 25: fields of a set overlap');
+        bits[s] |= field;
+        let [row, col] = rows[s];
+        if (((r[7] & 64) && col) || col + count > 8) { row++; col = 0; }
+        need(row <= 2, 'check 25: the fields of a set need a row after row 4');
+        rows[s] = [row, col + count];
+      }
+    }
+    need(selectors === 1, 'check 25: exactly one set selector');
+  }
+  const hues = records.filter((r, i) => decoded[i][0] === 12);
+  if (hues.length) {
+    const pages = Math.floor(((choice ? 16 : 0) + slots + 15) / 16);
+    need(hues.length === 1 && hasSounds, 'check 26: one page hue record, with the sounds');
+    need([1, 2, 3, 4, 5, 6, 7].every(p => !hues[0][p] || (p <= pages && !(hues[0][p] & 0x88))), 'check 26: page hue bytes');
+  }
+}
+
+function validateControls(records, wanted, slots, ui, cls, abi, caps) {
+  need(records.length <= 16, 'check 17: control count');
+  const masks = {}, continuous = new Set(), macros = new Set(), macroKnobs = new Set(), sounds = [], keys = [], decoded = [], bad = [], bad24 = [];
+  let knobSources = 0, tools = 0;
+  for (let i = 0; i < records.length; i++) {
+    const raw = records[i];
+    need(raw.length === 8, 'check 17: record length');
+    const [code, source, offset, width, count, def, colour, flags] = raw;
+    const kind = code & 15, surface = (code >> 4) & 3;
+    need((code & 0xc0) === 0 && ((kind >= 1 && kind <= 6) || (kind === 7 && surface < 2) || (kind >= 8 && kind <= 11 && surface === 2) || (kind === 12 && surface === 1))
+         && surface !== 3, 'check 17: kind/surface');
+    decoded.push([kind, surface, source, count, flags]);
+    if ((kind === 7 && surface === 0) || kind >= 8) continue;
+    if (kind === 7) {
+      if (source > 1 || ((tools >> source) & 1) || offset || width || count || def || (colour & 15) > 7 || (colour >> 4) > 7 || (flags & ~64 & 0xFF)) {
+        if (!bad24.length) bad24.push('check 24: step tool record bytes or a tool declared twice');
+      } else tools |= 1 << source;
+      continue;
+    }
+    if (kind === 5) {
+      need(surface === 0 && (source === 0 || source === 6) && !macros.has(source), 'check 17: macro source');
+      need([2, 3, 4, 5, 6, 7].every(p => raw[p] <= 127) && (source !== 6 || raw[4] === 0), 'check 17: macro defaults');
+      need((wanted & (0x3f << source)) === (0x3f << source), 'check 17: macro sources wanted');
+      macros.add(source);
+      continue;
+    }
+    if (kind === 6) {
+      need(surface === 0 && (raw[1] || raw[2] || raw[3] || raw[4]) && flags === 0 && (def & ~15) === 0
+           && (def ? (colour >= 1 && colour <= 4 && ((def >> (colour - 1)) & 1)) : colour === 0)
+           && ((ui !== 0 && cls === 1) || (def === 0 && colour === 0)), 'check 17: identity/poly');
+      keys.push(i);
+      continue;
+    }
+    need(bit(wanted, source), 'check 17: record source not wanted');
+    need((flags & 0x80) === 0, 'check 17: flags');
+    const reference = flags & 31;
+    need(reference !== 0 || (flags & 32) === 0, 'check 17: inversion without reference');
+    if (reference) need(reference - 1 < i && decoded[reference - 1][0] === 3 && (decoded[reference - 1][4] & 31) === 0, 'check 17: enable reference');
+    need((colour & 15) <= 7 && (colour >> 4) <= 7, 'check 17: hue');
+    if (kind === 1) {
+      need(surface === 1 && source === 8 && offset === 0 && width === 0 && count === slots && slots > 0 && def < count, 'check 17: sounds');
+      sounds.push(i);
+    } else if (kind === 2 || kind === 3) {
+      need((surface === 1 || surface === 2) && (source === 16 || source === 21) && offset + width <= 24, 'check 17: bank field');
+      if (kind === 2) need(width >= 1 && width <= 3 && count >= 2 && count <= Math.min(8, 1 << width) && def < count, 'check 17: choice');
+      else need(width === 1 && count === 1 && def <= 1, 'check 17: toggle');
+      const mask = ((1 << width) - 1) << offset;
+      need(!((masks[source] || 0) & mask), 'check 17: overlapping bank masks');
+      masks[source] = (masks[source] || 0) | mask;
+    } else if (surface === 0 && source >= 9 && source <= 11) {
+      need((ui & 128) && !macroKnobs.has(source) && offset === 0 && width === 0 && count === 0 && def <= 127 && colour <= 7, 'check 17: macro declaration');
+      macroKnobs.add(source);
+      if (cls !== 1) bad.push('check 23: a class other than FM has no config macro declarations; knobs 6 to 8 are sources 23 to 25');
+    } else if (kind === 4 && surface === 2) {
+      need(source <= 25, 'check 17: record source');
+      if (cls === 1) bad.push('check 23: FM class 1 has no engine page knob records');
+      else if (!((source >= 17 && source <= 20) || source >= 22)) bad.push('check 23: an engine page knob record names source 17 to 20 or 22 to 25');
+      else if ((knobSources >>> source) & 1) bad.push('check 23: an engine page knob source is declared twice');
+      else if (offset || width || count || def > 127 || colour > 7 || (flags & 64)) bad.push('check 23: engine page knob record bytes');
+      knobSources |= 1 << source;
+    } else {
+      need(surface === 2 && source >= 17 && source <= 20 && !continuous.has(source) && offset === 0 && width === 0 && count === 0 && def <= 127 && colour <= 7,
+           'check 17: continuous');
+      continuous.add(source);
+    }
+  }
+  need(sounds.length === (slots ? 1 : 0) && keys.length <= 1, 'check 17: sounds/identity count');
+  need(!decoded.some(d => d[0] === 2 || d[0] === 3) || keys.length === 1, 'check 17: settings key required');
+  for (const source of [16, 21]) need(!bit(wanted, source) || source in masks, 'check 17: bank has no fields');
+  const sampleChoices = decoded.some(d => (d[0] === 2 || d[0] === 3) && d[1] === 1);
+  const sampleTools = decoded.some(d => d[0] === 7 && d[1] === 1);
+  need(slots <= 32 || !sampleChoices, 'check 17: slots over 32 must be alone');
+  need(!(sampleChoices && slots) || slots <= 16, 'check 17: sounds category overflow');
+  for (const surface of [1, 2]) {
+    let row = 0, col = 0;
+    const last = surface === 1 && (sampleChoices || sampleTools) && slots ? 1 : 3;
+    for (const [kind, surf, , count, flags] of decoded) {
+      if (!(kind === 2 || kind === 3 || kind === 7) || surf !== surface) continue;
+      const size = kind === 2 ? count : 1;
+      if (((flags & 64) && col) || col + size > 8) { row++; col = 0; }
+      if (kind === 7) { if (row > last && !bad24.length) bad24.push('check 24: step tool records overflow the Sample view rows'); }
+      else need(row <= last, 'check 17: placement overflow');
+      col += size;
+    }
+  }
+  need(!bad.length, bad[0]);
+  need((wanted & 0x3de0000) === knobSources, 'check 23: every wanted knob source 17 to 20 and 22 to 25 needs its record');
+  need(!knobSources || keys.length === 1, 'check 23: engine page knob records need the settings key');
+  need(!bad24.length, bad24[0]);
+  need(!(sampleTools && slots > 16), 'check 24: step tool records and more than 16 sounds');
+  checkFm3(records, decoded, slots, sampleChoices || sampleTools, keys.length > 0, sounds.length > 0, cls === 1 && abi === 0x302 && (caps & 4) !== 0);
+}
+
+function parseMetadata(d, from, to, controls, wanted, slots) {
+  const seen = new Set();
+  const bounds = { 1: [1, 24], 2: [1, 32], 3: [1, 32], 4: [1, 128], 0x10: [2, 13], 0x11: [3, 3], 0x20: [11, 22], 0x30: [2, 13], 0x50: [21, 52], 0x60: [10, 10] };
+  let at = from;
+  while (at < to) {
+    const tag = d[at++];
+    if (tag === 255) { for (let i = at; i < to; i++) need(d[i] === 0, 'metadata: end padding'); return; }
+    need(tag !== 0 && at < to, 'metadata: tag/length');
+    const size = d[at++];
+    need(at + size <= to, 'metadata: truncated record');
+    const v = at;                                   // the value is d[v .. v + size)
+    at += size;
+    if (tag === 0x12) {
+      const valid = size >= 2 && size <= 13 && d[v] < controls && printable(d, v + 1, v + size) && !seen.has(`${tag}:${d[v]}`);
+      if (!valid) continue;
+      seen.add(`${tag}:${d[v]}`);
+    } else if (bounds[tag]) {
+      const [lo, hi] = bounds[tag];
+      need(lo <= size && size <= hi, 'metadata: known tag length');
+      const key = [0x10, 0x11, 0x20, 0x30].includes(tag) ? `${tag}:${d[v]}` : `${tag}`;
+      need(tag === 0x60 || !seen.has(key), 'metadata: duplicate tag');
+      seen.add(key);
+      if (tag >= 1 && tag <= 4) need(printable(d, v, v + size), 'metadata: printable ASCII');
+      if (tag === 3) need(/^[A-Za-z0-9][A-Za-z0-9.+-]*$/.test(String.fromCharCode(...d.subarray(v, v + size))), 'metadata: SPDX identifier');
+      if (tag === 0x10 || tag === 0x11) {
+        need(d[v] <= 25 && bit(wanted, d[v]), 'metadata: source id');
+        need(tag === 0x10 ? printable(d, v + 1, v + size) : (d[v + 1] <= 1 && d[v + 2] <= 127), 'metadata: source detail');
+      }
+      if (tag === 0x20) {
+        need(d[v] >= 32 && printable(d, v + 10, v + size), 'metadata: parameter');
+        const val = x => d[v + x] | (d[v + x + 1] << 8) | (d[v + x + 2] << 16);
+        need(val(1) <= val(7) && val(7) <= val(4), 'metadata: parameter bounds');
+      }
+      if (tag === 0x30) need(d[v] < slots && printable(d, v + 1, v + size), 'metadata: sound name');
+      if (tag === 0x50) need(printable(d, v + 20, v + size), 'metadata: assembler identity');
+    } else need(tag !== 0x40, 'metadata: retired table tag');
+  }
+  need(from === to, 'metadata: missing end marker');
+}
+
+// The sound page this editor describes: the sound descriptor and the set records. A file whose records differ has another sound page,
+// so the fields above would not mean what they say.
+const PAGE_RECORDS = ['0705080338070000', '2800000005006000', '290fff0058040000', '29101f0c02030000', '2a0f000308005500', '2a0f030204007740',
+                      '2a10000308005500', '2a10030204007740', '2b10050101004440', '2b10060101003300', '2b10070101001100'];
+const PAGE_CODES = [0x07, 0x28, 0x29, 0x2A, 0x2B];
+const hex = r => Array.from(r, x => x.toString(16).padStart(2, '0')).join('');
+
+function parse(data) {
+  const d = data;
+  need(d.length >= 64, 'the file is shorter than a CRE3 header');
+  need(d.length <= POLICY.fileMax, `check 1: a file is at most ${POLICY.fileMax} bytes`);
+  need(d[0] === 0x43 && d[1] === 0x52 && d[2] === 0x45 && d[3] === 0x33, 'not a CRE3 engine file');
+  const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  const h = v.getUint16(4, true), minor = v.getUint16(6, true), n = v.getUint32(8, true), bodyCrc = v.getUint32(12, true), platform = v.getUint32(16, true),
+    abi = v.getUint32(20, true);
+  need(minor === 2, `format minor ${minor}: an FM file (fm.dse 3.0.1) has format minor 2`);
+  need(abi === 0x302, `queue ABI 0x${abi.toString(16)}: an FM file (fm.dse 3.0.1) has ABI 0x302`);
+  need(d[24] === 1, 'not an FM engine file (engine class is not 1)');
+  const cls = d[24], tables = d[25], controls = d[26], ui = d[27];
+  const caps = v.getUint32(32, true), needs = v.getUint32(36, true), wanted = v.getUint32(40, true);
+  need((caps & 4) !== 0, 'the file lacks the QUERY capability of FM');
+  need(d[46] === SOUNDS, `${d[46]} sound slots: the editor needs the 64 sound bank of FM`);
+  need(64 + 8 * tables + 8 * controls <= h && h <= 4096 && h % 4 === 0, 'the header size is wrong');
+  need(d.length === h + 3 * n, 'the file size is wrong: it is not H + 3 n');
+  const head = d.slice(0, h); head.fill(0, HEADER_CRC_AT, HEADER_CRC_AT + 4);
+  need(crc32(head) === v.getUint32(HEADER_CRC_AT, true), 'the header CRC is wrong');
+  need(crc32(d.subarray(h)) === bodyCrc, 'the body CRC is wrong');
+  // the checker, as the file is an FM file (check 5 to 16 of cre3_check.parse and check)
+  need((caps & 1) !== 0 && (caps & ~0x1D) === 0 && (needs & ~0x3E) === 0 && (wanted & ~0x3ffffff) === 0, 'check 5: undefined capability/need/source');
+  const lanes = d[44], k = d[45], slots = d[46], flags = d[47];
+  need(lanes >= 1 && lanes <= (needs & 16 ? 8 : 4) && k >= 4 && k <= 16 && slots <= 128, 'check 7: lanes/K/slots');
+  need((flags & ~1) === 0 && (!(flags & 1) || (needs & 8)), 'check 8: flags');
+  need(n >= 389 && n <= 8192, 'check 10: body bounds');
+  need(crc32(d.subarray(h, h + 1152)) === POLICY.shimCrc, 'check 10: shim set');
+  const engineVector = [0, 1, 2, 3].map(i => word(d, h + 1152 + 3 * i));
+  need(engineVector[0] === 0x0af080 && engineVector[1] >= 0x2184 && engineVector[1] < 0x2000 + n && engineVector[2] === 0 && engineVector[3] === 0, 'check 11: engine vector');
+  need(tables <= 15, 'check 12: table count/minor');
+  const occupied = {};
+  let previous = -1;
+  for (let i = 0; i < tables; i++) {
+    const at = 64 + 8 * i, tid = d[at], window = d[at + 1], tf = d[at + 2], zero = d[at + 3], offset = v.getUint16(at + 4, true), length = v.getUint16(at + 6, true);
+    const claims = v.getUint32(56, true);
+    need(previous < tid && tid <= 15 && window in WINDOW_SIZES && bit(claims, window) && (tf & ~3) === 0 && zero === 0
+         && length >= 1 && length <= WINDOW_SIZES[window] && offset + length <= WINDOW_SIZES[window], 'check 12: descriptor');
+    need((occupied[window] || []).every(([lo, hi]) => offset + length <= lo || offset >= hi), 'tool: overlapping tables');
+    (occupied[window] = occupied[window] || []).push([offset, offset + length]);
+    previous = tid;
+  }
+  need(sourceEntries(wanted) + lanes <= 24, 'check 15: press size');
+  need((ui === 0 || ui === 128 || ui === 129) && cls !== 0 && (ui !== 129 || cls === 1), 'check 16: UI capabilities/class');
+  const records = [];
+  for (let i = 0; i < controls; i++) records.push(d.subarray(64 + 8 * tables + 8 * i, 72 + 8 * tables + 8 * i));
+  validateControls(records, wanted, slots, ui, cls, abi, caps);
+  parseMetadata(d, 64 + 8 * tables + 8 * controls, h, controls, wanted, slots);
+  need(platform === POLICY.platform, 'check 4: platform id');
+  need(cls >= 1 && cls <= 127, 'check 16: engine class');
+  need((needs & ~POLICY.offered) === 0, 'check 6: host needs');
+  need((v.getUint32(56, true) & ~POLICY.grants) === 0, 'check 9: memory grants');
+  const cycles = v.getUint32(52, true);
+  need(cycles >= 1 && cycles <= POLICY.cycleLimit, 'check 13: declared cycles');
+  need(records.filter(r => PAGE_CODES.includes(r[0])).map(hex).join() === PAGE_RECORDS.join(), 'this FM file has a different sound page');
+  const base = h + SHIM_BYTES, count = Math.floor((d.length - base) / 3);
+  let first = -1, hits = 0;
+  for (let i = 0; i + WORDS <= count; i++) {
+    let same = true;
+    for (let j = 0; j < WORDS && same; j++) same = word(d, base + 3 * (i + j)) === VMASK[j];
+    if (same) { hits++; first = i - SOUNDS * WORDS; }
+  }
+  need(hits === 1, `the write mask table occurs ${hits} times: this is not the FM engine (fm.dse 3.0.1)`);
+  need(first >= 4, 'the sound bank does not fit before the write mask table: the file has no 64 record bank');
+  const at = base + 3 * first, recs = [];
+  for (let k2 = 0; k2 < SOUNDS; k2++) {
+    const p = at + 3 * WORDS * k2;
+    need(d[p + RECORD_BYTES] === 0, `sound ${k2}: the padding byte of the record is not 0`);
+    try { recs.push(checkRecord(d.slice(p, p + RECORD_BYTES))); } catch (e) { throw new Refused(`sound ${k2}: ${e.message}`); }
+  }
+  return { records: recs, names: names(d, h, tables, controls), first: at, headerSize: h };
+}
+
+function writeBank(data, records) {
+  const bank = parse(data);
+  need(records.length === SOUNDS, `${records.length} records: the bank has ${SOUNDS}`);
+  const out = Uint8Array.from(data);
+  records.forEach((rec, k) => {
+    try { checkRecord(rec); } catch (e) { throw new Refused(`sound ${k}: ${e.message}`); }
+    out.set(rec, bank.first + 3 * WORDS * k);
+    out[bank.first + 3 * WORDS * k + RECORD_BYTES] = 0;
+  });
+  const h = bank.headerSize, v = new DataView(out.buffer);
+  v.setUint32(BODY_CRC_AT, crc32(out.subarray(h)), true);
+  const head = out.slice(0, h); head.fill(0, HEADER_CRC_AT, HEADER_CRC_AT + 4);
+  v.setUint32(HEADER_CRC_AT, crc32(head), true);
+  parse(out);
+  return out;
+}
+
+return { Refused, SOUNDS, RANGES, VMASK, SETS, SET_LABELS, FIELDS, BY_KEY, checkRecord, getField, putField, crc32, sha256, parse, writeBank };
+})();
+/* BANKCORE END */
+
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const WAVES = ['sine', 'triangle', 'square', 'random'];
+const USB_MAX = 15360;
+let st = null, set = 'op1', url = null;
+
+const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const edited = k => !same(st.records[k], st.orig[k]);
+const label = k => `${k}${edited(k) ? '*' : ' '} ${st.names[k] || ''}`;
+
+function note(text, cls) { const n = $('note'); n.textContent = text || ''; n.className = 'mono ' + (cls || ''); }
+
+function listSounds() {
+  const sel = $('sound'), keep = sel.selectedIndex;
+  sel.textContent = '';
+  for (let k = 0; k < BANK.SOUNDS; k++) { const o = document.createElement('option'); o.value = k; o.textContent = label(k); sel.appendChild(o); }
+  sel.selectedIndex = keep < 0 ? 0 : keep;
+}
+
+// A control that the user is using stays in the document: a change that the record takes updates the paired control and the list label
+// in place, and the rows are built again only for a set, a sound, an undo, a copy or a refusal.
+function renderFields() {
+  const slot = $('sound').selectedIndex, rec = st.records[slot], box = $('fields');
+  box.textContent = '';
+  for (const f of BANK.FIELDS.filter(x => x.set === set)) {
+    const row = document.createElement('div'); row.className = 'field';
+    const name = document.createElement('label'); name.className = 'name';
+    name.textContent = f.label;
+    if (f.knob) { const s = document.createElement('span'); s.className = 'knob'; s.textContent = ` (knob ${f.knob})`; name.appendChild(s); }
+    const id = 'f-' + f.key; name.htmlFor = id;
+    row.appendChild(name);
+    const value = BANK.getField(rec, f);
+    if (f.key === 'voice.algorithm' || f.key === 'voice.lfo_wave') {
+      const s = document.createElement('select'); s.id = id;
+      for (let v = f.lo; v <= f.hi; v++) { const o = document.createElement('option'); o.value = v; o.textContent = f.key === 'voice.algorithm' ? String(v) : WAVES[v]; s.appendChild(o); }
+      s.value = value; s.onchange = () => { if (!apply(f, Number(s.value))) renderFields(); };
+      row.appendChild(s);
+    } else if (f.hi - f.lo === 1) {
+      const c = document.createElement('input'); c.type = 'checkbox'; c.id = id; c.checked = value === 1;
+      c.onchange = () => { if (!apply(f, c.checked ? 1 : 0)) renderFields(); };
+      row.appendChild(c);
+    } else {
+      const r = document.createElement('input'); r.type = 'range'; r.min = f.lo; r.max = f.hi; r.step = 1; r.value = value;
+      const n = document.createElement('input'); n.type = 'number'; n.id = id; n.min = f.lo; n.max = f.hi; n.step = 1; n.value = value;
+      r.oninput = () => { if (apply(f, Number(r.value))) n.value = r.value; else renderFields(); };
+      n.onchange = () => { if (apply(f, n.value === '' ? NaN : Number(n.value))) r.value = n.value; else renderFields(); };
+      row.appendChild(r); row.appendChild(n);
+      const range = document.createElement('span'); range.className = 'knob'; range.textContent = `${f.lo}..${f.hi}`;
+      row.appendChild(range);
+    }
+    box.appendChild(row);
+  }
+  if (set !== 'voice') { const r = document.createElement('div'); r.id = 'ratio'; r.className = 'sub'; box.appendChild(r); showRatio(); }
+}
+
+// The ratio of an operator is the whole part plus the fine part in 64ths (the engine's ratio word).
+function showRatio() {
+  const r = $('ratio');
+  if (!r || set === 'voice') return;
+  const rec = st.records[$('sound').selectedIndex];
+  const whole = BANK.getField(rec, BANK.BY_KEY[set + '.coarse']), fine = BANK.getField(rec, BANK.BY_KEY[set + '.fine']);
+  r.textContent = `Ratio of this operator: ${whole} + ${fine} / 64 = ${whole + fine / 64}`;
+}
+
+function renderSets() {
+  const box = $('sets'); box.textContent = '';
+  for (const s of BANK.SETS) {
+    const b = document.createElement('button'); b.textContent = BANK.SET_LABELS[s]; b.setAttribute('aria-pressed', String(s === set));
+    b.onclick = () => { set = s; renderSets(); renderFields(); };
+    box.appendChild(b);
+  }
+}
+
+// True when the record took the value. The list label and the ratio are refreshed here; the caller keeps its own control.
+function apply(f, value) {
+  const slot = $('sound').selectedIndex;
+  let ok = false;
+  try {
+    st.records[slot] = BANK.putField(st.records[slot], f, value);
+    note(`Slot ${slot}: ${f.key} = ${value}`);
+    ok = true;
+  } catch (e) {
+    if (!(e instanceof BANK.Refused)) throw e;
+    note(e.message + ' (refused, value kept)', 'bad');
+  }
+  $('sound').options[slot].textContent = label(slot);
+  showRatio();
+  clearResult();
+  return ok;
+}
+
+function clearResult() {
+  $('result').textContent = ''; $('download').hidden = true; $('install').hidden = true;
+  if (url) { URL.revokeObjectURL(url); url = null; }
+  // Saving is offered only when some sound differs from the file you chose.
+  const changed = !!st && st.records.some((r, k) => edited(k));
+  $('save').disabled = !changed;
+  $('nochange').hidden = changed;
+}
+
+// A read that finishes after another file was chosen is ignored: gen counts the choices.
+let gen = 0;
+
+function closeFile() {
+  clearResult(); $('fileerr').textContent = ''; $('fileinfo').textContent = ''; $('editor').hidden = true; $('saving').hidden = true; st = null;
+}
+
+async function openFile(file) {
+  const mine = ++gen;
+  closeFile();
+  let data;
+  try { data = new Uint8Array(await file.arrayBuffer()); } catch (e) {
+    if (mine === gen) $('fileerr').textContent = 'Refused: the file could not be read. Choose it again.';
+    return;
+  }
+  if (mine !== gen) return;
+  try {
+    const bank = BANK.parse(data);
+    st = { data, names: bank.names, orig: bank.records, records: bank.records.map(r => Uint8Array.from(r)) };
+  } catch (e) {
+    $('fileerr').textContent = 'Refused: ' + (e instanceof BANK.Refused ? e.message : 'unexpected error, ' + e) + '. This is not an FM engine file the editor can change.';
+    return;
+  }
+  $('fileinfo').textContent = `${file.name}: ${data.length} bytes, sha256 ${BANK.sha256(data)}`;
+  const to = $('copyto'); to.textContent = '';
+  for (let k = 0; k < BANK.SOUNDS; k++) { const o = document.createElement('option'); o.value = k; o.textContent = String(k); to.appendChild(o); }
+  listSounds(); renderSets(); renderFields(); note(''); clearResult();
+  $('editor').hidden = false; $('saving').hidden = false;
+}
+
+$('file').onchange = () => { const file = $('file').files[0]; if (file) openFile(file); else { gen++; closeFile(); } };
+$('sound').onchange = () => { note(''); renderFields(); };
+$('copy').onclick = () => {
+  const from = $('sound').selectedIndex, to = Number($('copyto').value);
+  st.records[to] = Uint8Array.from(st.records[from]);
+  listSounds(); renderFields(); clearResult();
+  note(`Slot ${to} now holds the record of slot ${from}. Its name stays ${st.names[to] || 'empty'}.`);
+};
+$('revert').onclick = () => {
+  const slot = $('sound').selectedIndex;
+  st.records[slot] = Uint8Array.from(st.orig[slot]);
+  listSounds(); renderFields(); clearResult(); note(`Slot ${slot} is as in the file you chose.`);
+};
+$('save').onclick = () => {
+  clearResult();
+  let out;
+  try { out = BANK.writeBank(st.data, st.records); } catch (e) {
+    $('result').textContent = 'Refused: ' + (e instanceof BANK.Refused ? e.message : 'unexpected error, ' + e); $('result').className = 'mono bad'; return;
+  }
+  let changed = 0;
+  for (let i = 0; i < out.length; i++) if (out[i] !== st.data[i]) changed++;
+  const sounds = st.records.filter((r, k) => edited(k)).length;
+  url = URL.createObjectURL(new Blob([out], { type: 'application/octet-stream' }));
+  const a = $('download'); a.href = url; a.hidden = false;
+  $('result').className = 'mono ok';
+  $('result').textContent = `${sounds} sound(s) changed, ${changed} byte(s) differ from the input. ${out.length} bytes, sha256 ${BANK.sha256(out)}`;
+  $('install').hidden = out.length <= USB_MAX;
+};
+})();
+</script>
+</body>
+</html>

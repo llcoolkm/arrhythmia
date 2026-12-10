@@ -14,17 +14,17 @@ static uint32_t c3ui_position(const struct cre3_facts *f,uint32_t index,struct c
     uint32_t row[2]={0,0},col[2]={0,0},knob=0,choice=0;
     for(uint32_t i=0;i<f->h[26];i++) {
         const uint8_t *r=f->controls+8*i;
-        if((r[0]>>4)==1 && ((r[0]&15)==2 || (r[0]&15)==3))choice=1;
+        if((r[0]>>4)==1 && ((r[0]&15)==2 || (r[0]&15)==3 || (r[0]&15)==7))choice=1;
     }
     for(uint32_t i=0;i<f->h[26];i++) {
         const uint8_t *r=f->controls+8*i;
         uint32_t kind=r[0]&15,s=r[0]>>4,pad=0,n=0,k=0;
         if(kind==1){pad=choice?16:0;n=r[4];}
-        else if(kind==2||kind==3) {
+        else if(kind==2||kind==3||(kind==7 && s==1)) {         /* kind 7 on surface 1, the step tools: placed as toggles (kind 7 on surface 0 is the FM 3 sound descriptor) */
             uint32_t at=s-1;n=kind==2?r[4]:1;
             if(((r[7]&64)&&col[at])||col[at]+n>8){row[at]++;col[at]=0;}
             pad=8*row[at]+col[at];col[at]+=n;
-        } else if(kind==4)k=s?++knob:r[1]-7u;
+        } else if(kind==4)k=s?(f->h[6]>1?(r[1]<21?r[1]-16u:r[1]-17u):++knob):r[1]-7u; /* minor 2: the knob is the source's */
         else continue;
         if(i==index){out->surface=(uint8_t)s;out->pad=(uint8_t)pad;out->count=(uint8_t)n;out->knob=(uint8_t)k;return 1;}
     }
@@ -34,7 +34,7 @@ static uint32_t c3ui_value(const uint8_t *r,const uint8_t *v,uint32_t sound)
 {
     uint32_t k=r[0]&15;
     if(k==1)return sound;
-    if(k==4)return r[1]>=17?v[6+r[1]-17]:0;
+    if(k==4)return r[1]>=17?v[c3ec_slot(r[1])]:0;
     return (c3ec_u24(v+(r[1]==16?0:3))>>r[2])&((1u<<r[3])-1);
 }
 /* Number of Sample pages; presence of synth page4 is returned as0/1.
@@ -45,13 +45,13 @@ static uint32_t c3ui_pages(const struct cre3_facts *f,uint32_t surface)
     uint32_t row[2]={0,0},col[2]={0,0},choice=0,pages=0;
     for(uint32_t i=0;i<f->h[26];i++) {
         const uint8_t *r=f->controls+8*i;
-        if((r[0]>>4)==1 && ((r[0]&15)==2 || (r[0]&15)==3))choice=1;
+        if((r[0]>>4)==1 && ((r[0]&15)==2 || (r[0]&15)==3 || (r[0]&15)==7))choice=1;
     }
     for(uint32_t i=0;i<f->h[26];i++) {
         const uint8_t *r=f->controls+8*i;
         uint32_t kind=r[0]&15,s=r[0]>>4,pad=0,n=0;
         if(kind==1){pad=choice?16:0;n=r[4];}
-        else if(kind==2||kind==3) {
+        else if(kind==2||kind==3||(kind==7 && s==1)) {
             uint32_t at=s-1;n=kind==2?r[4]:1;
             if(((r[7]&64)&&col[at])||col[at]+n>8){row[at]++;col[at]=0;}
             pad=8*row[at]+col[at];col[at]+=n;
@@ -80,7 +80,7 @@ static void c3ui_render(const struct cre3_facts *f,const uint8_t *values,uint32_
         for(uint32_t j=0;j<p.count;j++) {
             uint32_t at=p.pad+j;
             if(at<base||at>=base+total)continue;
-            uint32_t on=k==3?v!=0:j==v;
+            uint32_t on=k==3?v!=0:k==7?0:j==v;
             pad(ctx,at-base,on?r[6]&15:r[6]>>4,on?2:1);
         }
     }

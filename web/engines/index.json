@@ -4,10 +4,10 @@
     {
       "name": "FM",
       "file": "fm.dse",
-      "sha256": "e5f074d5b69fc7a27d2b9340acda7dd975849220bbc367cdb2c2125d553da489",
-      "size": 15329,
+      "sha256": "6d83414f68218cba2c271a97bb8ea857b114cbb957c4df4f589e1d6250522ce9",
+      "size": 25600,
       "kind": 1,
-      "version": "2.1.0",
+      "version": "3.0.1",
       "author": "km",
       "licence": "MIT",
       "status": "official"
@@ -26,11 +26,22 @@
     {
       "name": "Rings",
       "file": "rings.dse",
-      "sha256": "703e91205a2d056c24a0c683ac12f4a2f4f93d1bb9ba086634e7ba002baeb31f",
-      "size": 14979,
+      "sha256": "968ceaf4169f73054b95ad91151e154ecc44d22105aeb10eec9e567415611884",
+      "size": 15347,
       "kind": 5,
-      "version": "1.0.0",
+      "version": "1.2.1",
       "author": "km",
+      "licence": "MIT",
+      "status": "official"
+    },
+    {
+      "name": "303",
+      "file": "303.dse",
+      "sha256": "d3049668c2c92ff8123ea0dd04fbcca76280d5fb52b36460f84dba5df83ae93a",
+      "size": 14893,
+      "kind": 3,
+      "version": "1.0.0",
+      "author": "km, built on Open303 by Robin Schmidt",
       "licence": "MIT",
       "status": "official"
     }

@@ -11,7 +11,7 @@
 #define CRE3PRODUCER_H
 #include <stdint.h>
 #define C3P_MASK 0xFFFFFFu
-#define C3P_WANTED 0x3FCFFFu
+#define C3P_WANTED 0x3FFCFFFu    /* sources 0..11, 14..25; 22..25 are engine page knobs 5..8 (format minor 2) */
 #define C3P_N 32u
 #define C3P_RING 16u
 #define C3P_RESERVE 4u
@@ -23,25 +23,31 @@ struct c3p_note { uint32_t mantissa; uint8_t lane, exponent, velocity; };
 struct c3p {
     struct c3p_entry n[C3P_N];
     uint32_t issued[22];
+    /* refused: diagnostic count of refused captures. Since 0.3.3 a knob edit counts it in the unmasked plan when the
+     * queue is full, so it can be one higher than 0.3.2 after a refusal by the later re-validation. */
     uint32_t valid, wanted, epoch, transport_latest, refused;
     uint8_t lanes, slots, count, priority_count;
     uint8_t generation[4], kill_generation[4];
     uint8_t kills, all_off, waiting, open, resync, play_sequence, hello_left, transport_pending;
+    uint8_t issued_knobs[4];      /* the issued copies of sources 22..25 (7 bit), so that issued[] keeps its 22 words */
 };
 typedef uint32_t (*c3p_emit)(void *, const struct c3p_entry *, uint32_t,
                             uint32_t /* old PROD */, uint32_t /* epoch */);
 static uint32_t c3p_onset(uint32_t w) { return !(w&C3P_STOCK) && (w&0xF80000u)==0xA80000u; }
+static uint32_t c3p_issued(const struct c3p *p, uint32_t id) { return id<22 ? p->issued[id] : p->issued_knobs[id-22]; }
+static void c3p_set_issued(struct c3p *p, uint32_t id, uint32_t v)
+{ if (id<22) p->issued[id]=v; else p->issued_knobs[id-22]=(uint8_t)v; }
 static uint32_t c3p_source_ok(const struct c3p *p, uint32_t id, uint32_t v)
 {
-    if (id>21 || !(C3P_WANTED&(1u<<id)) || v>C3P_MASK) return 0;
-    if (id<12 || (id>=17 && id<=20)) return v<=127 && (id!=8 || !p->slots || v<p->slots);
+    if (id>25 || !(C3P_WANTED&(1u<<id)) || v>C3P_MASK) return 0;
+    if (id<12 || (id>=17 && id<=20) || id>=22) return v<=127 && (id!=8 || !p->slots || v<p->slots);
     if (id==14) return !v || (v>=320 && v<=4080);
     if (id==15) return !(v&~0x8303FFu) && (v&1023u)<768;
     return 1;
 }
 static uint32_t c3p_init(struct c3p *p, uint32_t wanted, uint32_t lanes, uint32_t slots)
 {
-    if (wanted&~C3P_WANTED || lanes<1 || lanes>4 || slots>32) return 0;
+    if (wanted&~C3P_WANTED || lanes<1 || lanes>4 || slots>128) return 0;
     for (uint32_t i=0;i<sizeof(*p)/4;i++) ((volatile uint32_t *)p)[i]=0;
     p->wanted=wanted; p->lanes=lanes; p->slots=slots;
     return 1;
@@ -61,14 +67,14 @@ static uint32_t c3p_epoch_begin(struct c3p *p, uint32_t epoch)
     for (uint32_t i=0;i<4;i++) p->generation[i]=0;
     return 1;
 }
-static uint32_t c3p_values_ok(const struct c3p *p, const uint32_t values[22])
+static uint32_t c3p_values_ok(const struct c3p *p, const uint32_t values[26])
 {
-    for (uint32_t id=0;id<22;id++)
+    for (uint32_t id=0;id<26;id++)
         if ((p->wanted&(1u<<id)) && !c3p_source_ok(p,id,values[id])) return 0;
     return 1;
 }
 /* Greedy sparse PARAM3, keeping the frozen id<=10 and presence-bit grammar. */
-static uint32_t c3p_parameters(struct c3p_entry *out, uint32_t changed, const uint32_t values[22])
+static uint32_t c3p_parameters(struct c3p_entry *out, uint32_t changed, const uint32_t values[26])
 {
     uint32_t count=0;
     while (changed) {
@@ -88,22 +94,22 @@ static uint32_t c3p_parameters(struct c3p_entry *out, uint32_t changed, const ui
     }
     return count;
 }
-static void c3p_mirror(struct c3p *p, const uint32_t values[22])
+static void c3p_mirror(struct c3p *p, const uint32_t values[26])
 {
-    for (uint32_t id=0;id<22;id++) if (p->wanted&(1u<<id)) p->issued[id]=values[id];
+    for (uint32_t id=0;id<26;id++) if (p->wanted&(1u<<id)) c3p_set_issued(p,id,values[id]);
     p->valid=p->wanted;
 }
 /* hello[0..3] are already negotiated immutable host facts; this minor-0 core
  * sends them before all wanted sources. Source15 always uses captured latest. */
-static uint32_t c3p_epoch_ack(struct c3p *p, uint32_t ack, const uint32_t hello[4], const uint32_t values[22])
+static uint32_t c3p_epoch_ack(struct c3p *p, uint32_t ack, const uint32_t hello[4], const uint32_t values[26])
 {
     if (!p->waiting || (ack&C3P_MASK)!=p->epoch || !c3p_values_ok(p,values)) return 0;
-    uint32_t snapshot[22];
-    for (uint32_t i=0;i<22;i++) snapshot[i]=values[i];
+    uint32_t snapshot[26];
+    for (uint32_t i=0;i<26;i++) snapshot[i]=values[i];
     snapshot[15]=p->transport_latest;
     for (uint32_t i=0;i<4;i++) if (hello[i]>C3P_MASK) return 0;
-    /* Maximum opening barrier is 16 entries; refuse rather than overwrite stock. */
-    struct c3p_entry parameters[12];
+    /* Maximum opening barrier is 20 entries (4 hello, 4 PARAM3, 12 single sources); refuse rather than overwrite stock. */
+    struct c3p_entry parameters[16];
     uint32_t n=c3p_parameters(parameters,p->wanted,snapshot);
     if (p->count+4+n>C3P_N) return 0;
     for (uint32_t i=0;i<4;i++) {
@@ -117,12 +123,12 @@ static uint32_t c3p_epoch_ack(struct c3p *p, uint32_t ack, const uint32_t hello[
 /* Passive failure attribution only. Existing trace metadata is16bits: bits0..4
  * are predicates, bits8..15 the pre-existing staging count. No producer writes. */
 static uint32_t c3p_epoch_ack_diagnostic(const struct c3p *p,uint32_t ack,
-                                      const uint32_t hello[4],const uint32_t values[22])
+                                      const uint32_t hello[4],const uint32_t values[26])
 {
     uint32_t why=(!p->waiting?1u:0u)|((ack&C3P_MASK)!=p->epoch?2u:0u);
     if(!c3p_values_ok(p,values))why|=4u;
     for(uint32_t i=0;i<4;i++)if(hello[i]>C3P_MASK)why|=8u;
-    struct c3p_entry parameters[12];
+    struct c3p_entry parameters[16];
     uint32_t n=c3p_parameters(parameters,p->wanted,values);
     if(p->count+4+n>C3P_N)why|=16u;
     return why|((uint32_t)p->count<<8);
@@ -130,7 +136,7 @@ static uint32_t c3p_epoch_ack_diagnostic(const struct c3p *p,uint32_t ack,
 #endif
 /* Pitch is already normalized m (implicit high mantissa bit omitted), exponent
  * and velocity. Generations are assigned only at successful publication. */
-static uint32_t c3p_press(struct c3p *p, const uint32_t values[22], const struct c3p_note *notes, uint32_t count)
+static uint32_t c3p_press(struct c3p *p, const uint32_t values[26], const struct c3p_note *notes, uint32_t count)
 {
     if (!p->open || p->resync || count>p->lanes || !c3p_values_ok(p,values)) return 0;
     uint32_t lanes=0, changed=0;
@@ -139,12 +145,12 @@ static uint32_t c3p_press(struct c3p *p, const uint32_t values[22], const struct
         if (v->lane>=p->lanes || lanes&(1u<<v->lane) || v->mantissa>0x7FFFFFu || v->exponent>23 || !v->velocity || v->velocity>127) return 0;
         lanes|=1u<<v->lane;
     }
-    uint32_t snapshot[22];
-    for (uint32_t id=0;id<22;id++) {
+    uint32_t snapshot[26];
+    for (uint32_t id=0;id<26;id++) {
         snapshot[id]=id==15?p->transport_latest:values[id];
-        if ((p->wanted&(1u<<id)) && (!(p->valid&(1u<<id)) || p->issued[id]!=snapshot[id] || (id==15 && p->transport_pending))) changed|=1u<<id;
+        if ((p->wanted&(1u<<id)) && (!(p->valid&(1u<<id)) || c3p_issued(p,id)!=snapshot[id] || (id==15 && p->transport_pending))) changed|=1u<<id;
     }
-    struct c3p_entry params[12];
+    struct c3p_entry params[16];
     uint32_t n=c3p_parameters(params,changed,snapshot);
     if (n+count>24 || p->count+n+count>C3P_N) { p->refused++; return 0; }
     for (uint32_t i=0;i<n;i++) p->n[p->count++]=params[i];
@@ -155,35 +161,86 @@ static uint32_t c3p_press(struct c3p *p, const uint32_t values[22], const struct
     }
     c3p_mirror(p,snapshot); p->transport_pending=0; return 1;
 }
+/* A plain entry behind everything staged (the FM 3 store words and QUERY, fm3core.h): no source, no issued mirror, no snapshot.
+ * 0 if the producer is closed, resyncing or has no room beyond the reserve of C3P_RESERVE entries (a press must always fit). */
+static uint32_t c3p_append(struct c3p *p, uint32_t w0, uint32_t w1)
+{
+    if (!p->open || p->resync || p->count>=C3P_N-C3P_RESERVE) return 0;
+    p->n[p->count++]=(struct c3p_entry){w0&C3P_MASK,w1&C3P_MASK}; return 1;
+}
 /* Ordinary normalized control capture; source15 must use transport() below.
  * Return 1 accepted, 0 invalid/closed/refused. Coalesce only behind last ONSET
- * and before no intervening source snapshot. Published entries are untouched. */
-static uint32_t c3p_control(struct c3p *p, uint32_t id, uint32_t value)
+ * and before no intervening source snapshot. Published entries are untouched.
+ * The capture is two steps so that the interrupt-masked part can be short:
+ * c3p_control_plan() decides and scans (no write at all, unmasked, Main only: Main
+ * alone owns N), c3p_control_commit() re-validates the facts the plan rests on
+ * and performs the bounded write (at most one entry and two words of state).
+ * c3p_control() is plan + commit and keeps the original behaviour exactly. */
+#define C3P_PLAN_HAVE 1u    /* already issued with this value: nothing to write */
+#define C3P_PLAN_SINGLE 2u  /* rewrite w1 of the PARAM entry at index */
+#define C3P_PLAN_TRIPLE 3u  /* rewrite one 7-bit lane of the PARAM3 entry at index */
+#define C3P_PLAN_APPEND 4u  /* append one entry at count */
+struct c3p_plan { uint32_t head, w0, value, spare; };   /* head = kind | index<<8 | count<<16 | id<<24 */
+/* 0 invalid or closed, 1 planned, 2 queue full (the caller counts the refusal). No side effect. */
+static uint32_t c3p_control_plan(const struct c3p *p, uint32_t id, uint32_t value, struct c3p_plan *out)
 {
-    if (!p->open || p->resync || id==15 || id>21 || !(p->wanted&(1u<<id)) || !c3p_source_ok(p,id,value)) return 0;
-    if ((p->valid&(1u<<id)) && p->issued[id]==value) return 1;
-    for (uint32_t i=p->count;i;i--) {
-        struct c3p_entry *e=p->n+i-1;
+    if (!p->open || p->resync || id==15 || id>25 || !(p->wanted&(1u<<id)) || !c3p_source_ok(p,id,value)) return 0;
+    uint32_t count=p->count, kind=C3P_PLAN_APPEND, index=count, w0=0;
+    if ((p->valid&(1u<<id)) && c3p_issued(p,id)==value) kind=C3P_PLAN_HAVE;
+    else for (uint32_t i=count;i;i--) {
+        const struct c3p_entry *e=p->n+i-1;
         if (e->w0&C3P_STOCK) continue;
         uint32_t w=e->w0&C3P_MASK;
         if (c3p_onset(w)) break;
         if ((w&0xFF0000u)==0xA10000u && ((w>>8)&255)==id) {
             if (e->w0&C3P_SNAPSHOT) break;
-            e->w1=value; p->issued[id]=value; p->valid|=1u<<id; return 1;
+            kind=C3P_PLAN_SINGLE; index=i-1; w0=e->w0; break;
         }
         if ((w&0xFF0000u)==0xA20000u) {
             uint32_t base=w&255;
             if (id>=base && id<base+3 && (e->w1&(1u<<(21+id-base)))) {
                 if (e->w0&C3P_SNAPSHOT) break;
-                uint32_t shift=7*(id-base);
-                e->w1=(e->w1&~(127u<<shift))|(value<<shift);
-                p->issued[id]=value; p->valid|=1u<<id; return 1;
+                kind=C3P_PLAN_TRIPLE; index=i-1; w0=e->w0; break;
             }
         }
     }
-    if (p->count==C3P_N) { p->refused++; return 0; }
-    p->n[p->count++]=(struct c3p_entry){0xA10000u|(id<<8),value};
-    p->issued[id]=value; p->valid|=1u<<id; return 1;
+    if (kind==C3P_PLAN_APPEND && count==C3P_N) return 2;
+    out->head=kind|index<<8|count<<16|id<<24; out->w0=w0; out->value=value; out->spare=0;
+    return 1;
+}
+/* Bounded: no loop. Fails (0, nothing written) if the producer is closed or resync is latched, if count is not the
+ * planned count, or if the target entry's w0 is not the planned w0; the caller then answers BUSY exactly as for a
+ * refused capture. It does not detect an ABA change of N that keeps count and the target w0 (one entry deleted, one
+ * appended), nor a change of wanted, slots or presence bits: that rests on Main being the only writer of N with the
+ * scheduler suspended (see abi3_plan_control in core0feed.c). Runs with interrupts masked, so the two RMW fields
+ * (valid, resync latched from other contexts) cannot be torn. */
+static uint32_t c3p_control_commit(struct c3p *p, const struct c3p_plan *pl)
+{
+    uint32_t head=pl->head, kind=head&255u, index=(head>>8)&255u, id=head>>24, value=pl->value;
+    if (!p->open || p->resync || p->count!=((head>>16)&255u) || id>25) return 0;
+    if (kind==C3P_PLAN_HAVE) return (p->valid&(1u<<id)) && c3p_issued(p,id)==value;
+    if (index>=C3P_N) return 0;
+    struct c3p_entry *e=p->n+index;
+    if (kind==C3P_PLAN_APPEND) {
+        if (index!=p->count) return 0;
+        *e=(struct c3p_entry){0xA10000u|(id<<8),value};
+        p->count++;
+    } else if (kind==C3P_PLAN_SINGLE) {
+        if (e->w0!=pl->w0) return 0;
+        e->w1=value;
+    } else if (kind==C3P_PLAN_TRIPLE) {
+        if (e->w0!=pl->w0) return 0;
+        uint32_t shift=7*(id-(e->w0&255u));
+        e->w1=(e->w1&~(127u<<shift))|(value<<shift);
+    } else return 0;
+    c3p_set_issued(p,id,value); p->valid|=1u<<id; return 1;
+}
+static uint32_t c3p_control(struct c3p *p, uint32_t id, uint32_t value)
+{
+    struct c3p_plan plan;
+    uint32_t r=c3p_control_plan(p,id,value,&plan);
+    if (r==2) { p->refused++; return 0; }
+    return r==1 && c3p_control_commit(p,&plan);
 }
 /* Called at actual accepted Play events, not inferred running-state edges.
  * A foreign/contention capture latches reconciliation without touching N.

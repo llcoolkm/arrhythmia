@@ -7,7 +7,7 @@ const core=html.slice(html.indexOf('/* MLCORE BEGIN */'),html.indexOf('/* MLCORE
 const ML=new Function(core+'\nreturn ML;')();
 const manifest=JSON.parse(fs.readFileSync(new URL('../web/module-assets.json',import.meta.url),'utf8'));
 assert.deepEqual(ML.MODULE_ASSETS,manifest);
-assert.deepEqual(ML.PUBLISHED,['01life.mod','02rain.mod','03balls.mod','04stars.mod','05lights.mod','09paint.mod','10euclid.mod','11pulse.mod','17snake.mod','18mole.mod']);
+assert.deepEqual(ML.PUBLISHED,['01life.mod','02rain.mod','03balls.mod','04stars.mod','05lights.mod','09paint.mod','10euclid.mod','11pulse.mod','17snake.mod','18mole.mod','19pong.mod']);
 assert.match(html,/Which module each pad starts, and its colour\./);
 assert.equal((html.match(/>Write to card</g)||[]).length,1);
 assert.ok(html.indexOf('id="write"')>html.indexOf('id="module-grid"'));
@@ -16,7 +16,7 @@ assert.doesNotMatch(html,/id="module-colours"|Empty pads start nothing\./);
 // Current ENGINE_PACK mod_name() normalizes names to lowercase before the firmware's FNV colour rule.
 const colourSource=html.slice(html.indexOf('function stagedColours()'),html.indexOf('function showModules()'));
 const colours=new Function('assignments',colourSource+'\nreturn stagedColours();')(new Map(manifest.map(a=>[+a.file.slice(0,2),{module:ML.nameOf(a.file).slice(2)}])));
-assert.deepEqual([...colours.values()],['#ffe000','#80ff00','#ff6000','#00ff00','#00ff60','#0080ff','#00ffff','#0000ff','#ff0060','#8000ff']);
+assert.deepEqual([...colours.values()],['#ffe000','#80ff00','#ff6000','#00ff00','#00ff60','#0080ff','#00ffff','#0000ff','#ff0060','#8000ff','#ff00ff']);
 // Synthetic valid modules let identity tests run without NAS files or a device.
 function moduleBlob(seed) {
  const b=new Uint8Array(32),d=new DataView(b.buffer);
@@ -26,17 +26,21 @@ function moduleBlob(seed) {
 const blobs=new Map(manifest.map((a,i)=>[a.file,moduleBlob(i+1)]));
 const assets=manifest.map(a=>({...a,size:blobs.get(a.file).length,crc:ML.crc32(blobs.get(a.file))}));
 const desired=assets.map(a=>({name:ML.nameOf(a.file),blob:blobs.get(a.file)}));
-const legacy=ML.pickerOrder(assets.map(a=>({name:a.legacy.toUpperCase(),size:a.size})));
-const identities=new Map(assets.map(a=>[a.legacy,{size:a.size,crc:a.crc}]));
+// Pong (pad 19) is new in 0.3.3: no file of the 0.2 layout, so no legacy name.
+const released=assets.filter(a=>a.legacy);
+assert.deepEqual(assets.filter(a=>!a.legacy).map(a=>a.file),['19pong.mod']);
+const legacy=ML.pickerOrder(released.map(a=>({name:a.legacy.toUpperCase(),size:a.size})));
+const identities=new Map(released.map(a=>[a.legacy,{size:a.size,crc:a.crc}]));
 const plan=(files=legacy,ids=identities,want=desired,reset=true)=>ML.modulePlan(files,want,ids,reset,assets);
 const jobs=plan();
 assert.equal(jobs.filter(j=>j.op==='delete').length,9);
-assert.equal(jobs.filter(j=>j.op==='write').length,9);
+assert.equal(jobs.filter(j=>j.op==='write').length,10);
+assert.ok(jobs.findIndex(j=>j.name==='19mole')<jobs.findIndex(j=>j.name==='19pong'),'legacy pad-19 mole leaves before Pong');
 assert.ok(jobs.filter(j=>j.op==='delete').every(j=>assets.some(a=>a.legacy===j.name+'.mod')));
 assert.ok(!jobs.some(j=>j.name==='17snake'),'matching snake remains unchanged');
 assert.ok(jobs.findIndex(j=>j.name==='18lights')<jobs.findIndex(j=>j.name==='18mole'));
 assert.ok(jobs.findIndex(j=>j.name==='19mole')<jobs.findIndex(j=>j.name==='18mole'));
-assert.deepEqual(plan([],new Map()).map(j=>j.op),new Array(10).fill('write'));
+assert.deepEqual(plan([],new Map()).map(j=>j.op),new Array(11).fill('write'));
 const current=ML.pickerOrder(assets.map(a=>({name:a.file,size:a.size})));
 const currentIds=new Map(assets.map(a=>[a.file,{size:a.size,crc:a.crc}]));
 assert.deepEqual(plan(current,currentIds),[],'reset already defaults is a no-op');
@@ -59,19 +63,22 @@ for(const name of ['01life.mod','18mole.mod']) {
 // The actual published 0.2.2 Euclid identity is recognized under old and relocated numbered names.
 const oldEuclid={size:3144,crc:0x78260738};
 assert.deepEqual(manifest.find(a=>a.file==='10euclid.mod').previous,[{
+ version:'0.3.2',size:11848,crc:3273891736,sha256:'b214a506d76f4598407290875883f403a680cc29b7ff613f2e6de113294d6c7f',
+},{
  version:'0.3.1',size:11776,crc:3356894883,sha256:'ae2722375255964b5e1264e0cc70736e562c3a2e63bf8110971169968728e3b6',
 },{
  version:'0.3.0',size:11640,crc:1736228139,sha256:'33d241030311a6e64f579ebc8cf7e7f005b5fee4421e14e6529f9c84ab10a2f1',
 },{
  version:'0.2.2',size:3144,crc:0x78260738,sha256:'626cd28ea95d266fab1418a18debaac0b0ee67b8e46db1433f91df0ad0ae52f4',
 },{size:5976,crc:0xadb76ea3,sha256:'133f0e31bbc8379b4432be9ddfe184e7a4e64f0b1c532f33d06112b06a1e26e0'}]);
-// The published 0.3.1 Euclid (revision 9) on pad 10 is a known identity: the plan replaces it with revision 10.
-{
- const files=ML.pickerOrder(assets.map(a=>({name:a.file,size:a.file==='10euclid.mod'?11776:a.size})));
- const ids=new Map(currentIds);ids.set('10euclid.mod',{size:11776,crc:3356894883});
+// The published 0.3.1 Euclid (revision 9) and 0.3.2 Euclid (revision 10) on pad 10 are known identities: the plan
+// replaces each with revision 11.
+for(const [size,crc,rev] of [[11776,3356894883,9],[11848,3273891736,10]]) {
+ const files=ML.pickerOrder(assets.map(a=>({name:a.file,size:a.file==='10euclid.mod'?size:a.size})));
+ const ids=new Map(currentIds);ids.set('10euclid.mod',{size,crc});
  const up=plan(files,ids);
- assert.ok(up.some(j=>j.op==='write'&&j.name==='10euclid'),'revision 9 is replaced by revision 10');
- ids.set('10euclid.mod',{size:11776,crc:3356894884});
+ assert.ok(up.some(j=>j.op==='write'&&j.name==='10euclid'),`revision ${rev} is replaced by revision 11`);
+ ids.set('10euclid.mod',{size,crc:crc+1});
  assert.throws(()=>plan(files,ids),/Conflict|differs/,'an unknown pad-10 file is not overwritten');
 }
 const legacy022=new Map(identities);legacy022.set('02euclid.mod',oldEuclid);
@@ -87,7 +94,9 @@ for(const name of ['08euclid.mod','10euclid.mod']) {
  else assert.ok(!plan(files,ids).some(j=>j.op==='delete'&&j.name===ML.nameOf(name)));
 }
 const alteredUnused=new Map(identities);alteredUnused.set('19mole.mod',{size:32,crc:0});
-assert.ok(!plan(legacy,alteredUnused).some(j=>j.name==='19mole'),'altered unused pad19 is preserved');
+const withoutPong=desired.filter(d=>d.name!=='19pong');
+assert.ok(!plan(legacy,alteredUnused,withoutPong).some(j=>j.name==='19mole'),'altered unused pad19 is preserved');
+assert.throws(()=>plan(legacy,alteredUnused),/Conflict on pad 19/,'an altered pad-19 file blocks Pong, it is not deleted');
 const capped=[...legacy];capped.capped=true;assert.throws(()=>plan(capped),/incomplete/);
 assert.throws(()=>plan([...legacy,legacy[0]]),/Duplicate card name/);
 // Preserve existing manual deletion and its confirmation; planned jobs never use Actions.del's implicit relist.
@@ -159,25 +168,25 @@ if(process.env.MODULE_ASSET_DIR) for(const a of manifest) {
 if(process.env.MODULE_ASSET_DIR && process.env.MODULE_LEGACY_DIR) {
  const realDesired=manifest.map(a=>({name:ML.nameOf(a.file),blob:new Uint8Array(fs.readFileSync(process.env.MODULE_ASSET_DIR+'/'+a.file))}));
  const realFiles=[],realIds=new Map();
- for(const a of manifest) {
+ for(const a of manifest.filter(a=>a.legacy)) {
   const b=new Uint8Array(fs.readFileSync(process.env.MODULE_LEGACY_DIR+'/'+a.legacy));ML.checkModule(b);
   realFiles.push({name:a.legacy,size:b.length});realIds.set(a.legacy,{size:b.length,crc:ML.crc32(b)});
  }
  const realJobs=ML.modulePlan(ML.pickerOrder(realFiles),realDesired,realIds,true);
- assert.equal(realJobs.filter(j=>j.op==='delete').length,9);assert.equal(realJobs.filter(j=>j.op==='write').length,9);
+ assert.equal(realJobs.filter(j=>j.op==='delete').length,9);assert.equal(realJobs.filter(j=>j.op==='write').length,10);
  assert.ok(realJobs.some(j=>j.name==='02euclid'&&j.op==='delete'));
  assert.ok(realJobs.some(j=>j.name==='10euclid'&&j.op==='write'&&j.blob.length===manifest.find(a=>a.file==='10euclid.mod').size));
 }
 if(process.env.MODULE_ASSET_DIR && process.env.MODULE_PREVIOUS_DIR) {
  const want=manifest.map(a=>({name:ML.nameOf(a.file),blob:new Uint8Array(fs.readFileSync(process.env.MODULE_ASSET_DIR+'/'+a.file))}));
  const priorFiles=[],priorIds=new Map();
- for(const a of manifest) {
+ for(const a of manifest.filter(a=>a.legacy)) {
   const b=new Uint8Array(fs.readFileSync(process.env.MODULE_PREVIOUS_DIR+'/'+a.file));ML.checkModule(b);
   priorFiles.push({name:a.file,size:b.length});priorIds.set(a.file,{size:b.length,crc:ML.crc32(b)});
  }
  assert.equal(priorIds.get('10euclid.mod').size,5976);
  assert.equal(priorIds.get('10euclid.mod').crc,0xadb76ea3);
- const upgrade=ML.modulePlan(ML.pickerOrder(priorFiles),want,priorIds,true);
+ const upgrade=ML.modulePlan(ML.pickerOrder(priorFiles),want,priorIds,true).filter(j=>j.name!=='19pong');
  assert.equal(upgrade.length,1);assert.equal(upgrade[0].op,'write');assert.equal(upgrade[0].name,'10euclid');
  assert.equal(upgrade[0].blob.length,11640);assert.equal(ML.crc32(upgrade[0].blob),0x677cbd2b);
 }

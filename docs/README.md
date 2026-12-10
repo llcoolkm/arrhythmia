@@ -16,6 +16,7 @@ firmware file on your own computer. No Novation code or firmware is included in 
 * [user/euclid.md](user/euclid.md): the four-row rhythm editor, its controls, pattern write and undo.
 * [user/modules.md](user/modules.md): use the combined loader or a card reader to add modules, then start, stop and control them.
 * [../changelog.md](../changelog.md): the current change summary (0.3.2) and earlier release history.
+* [../RELEASE-NOTES-0.3.3.md](../RELEASE-NOTES-0.3.3.md): the 0.3.3 release notes: changes since 0.3.2, engine files, modules, known limitations, test status, install.
 * [../RELEASE-NOTES-0.3.2.md](../RELEASE-NOTES-0.3.2.md): the 0.3.2 release notes: changes since 0.3.1, engine files, known limitations, test status, install.
 * [../RELEASE-NOTES-0.3.1.md](../RELEASE-NOTES-0.3.1.md): the 0.3.1 release notes: changes since 0.3.0, known limitations, install.
 * [../RELEASE-NOTES-0.3.0.md](../RELEASE-NOTES-0.3.0.md): the 0.3.0 release notes: changes since 0.2.2, known limitations, install.

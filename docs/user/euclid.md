@@ -1,15 +1,15 @@
 # Arrhythmia: Euclid
 
-Applies to Arrhythmia 0.3.2, firmware build 7400, with module revision 10 of `10euclid.mod`. Test status and known
-limitations: see the [0.3.2 release notes](../../RELEASE-NOTES-0.3.2.md#known-limitations).
+Applies to Arrhythmia 0.3.3, firmware build 7474, with module revision 11 of `10euclid.mod`. The changes since 0.3.2
+are in the [changelog](../../changelog.md).
 
-* Euclid enables Rec and Clear only on the builds that its revision lists. Revision 10 lists 7358, 7388 and 7400.
-* Revision 10 is 11,848 bytes, SHA-256 `b214a506d76f4598407290875883f403a680cc29b7ff613f2e6de113294d6c7f`.
-* Install revision 10 with the loader, which recognizes and replaces an older file, or copy `10euclid.mod` to the
+* Euclid enables Rec and Clear only on the builds that its revision lists. Revision 11 lists the released builds 7358,
+  7388 and 7400 and the 0.3.3 build 7474. The other builds it lists are development builds.
+* Revision 11 is 12,520 bytes, SHA-256 `39c06341b4578e179f120b37fe426957e47364f8bb8c504a829897d534cd211a`.
+* Install revision 11 with the loader, which recognizes and replaces an older file, or copy `10euclid.mod` to the
   `modules` folder of the card.
-* An older revision plays on 7400 but does not write. Revision 9 is the revision for 0.3.1 (build 7388).
-* The module tests of revision 10 pass against the 7400 image. It was written to a unit and read back. Rec and Clear
-  with revision 10 on a unit running 7400 are not yet tested.
+* An older revision plays on 7474 but does not write. Revision 10 is the revision for 0.3.2 (build 7400).
+* The module tests of revision 11 pass against the 7474 image.
 
 Four rhythm rows of up to 32 steps, as a four-track drum machine. Each row spreads its hits as equally as possible
 across its steps (a Euclidean rhythm). Rows 1 to 4 play tracks 1 to 4 at the start.

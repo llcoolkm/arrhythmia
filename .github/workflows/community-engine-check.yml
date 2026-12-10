@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - 'web/engines/**'
+      - '**.[dD][sS][eE]'
       - 'tools/engine_catalogue.py'
+      - 'tools/engine_file.py'
       - 'tools/engine_kind_registry.json'
       - 'tools/cre3_check.py'
       - 'tools/abi3_usb_policy.json'

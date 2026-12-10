@@ -6,7 +6,9 @@
 #define CRE3FIRMWARE_H
 #include "cre3loader.h"
 #include "cre3health.h"
-struct cd3_state {struct cre3l_state loader;uint8_t current[10],session_bad_valid,sample_sound_cache;struct c3h health;};
+/* knobs: the current values of engine page knobs 5..8 (sources 22..25, format minor 2). They follow health so that every
+ * pinned offset above stays where it was; the logical value vector is current[0..9] then knobs[0..3] (abi3_values14). */
+struct cd3_state {struct cre3l_state loader;uint8_t current[10],session_bad_valid,sample_sound_cache;struct c3h health;uint8_t knobs[4];};
 _Static_assert(sizeof(struct cd3_state)==CRE3L_STATE_SIZE,"explicit loader SRAM reservation");
 _Static_assert(__builtin_offsetof(struct cre3l_state,last_check)==CRE3L_LAST_CHECK_OFFSET,"diagnostic check offset");
 _Static_assert(__builtin_offsetof(struct cd3_state,health)==CRE3L_HEALTH_OFFSET,"diagnostic health offset");
@@ -346,6 +348,15 @@ static const uint8_t *abi3_engine_header(void)
 {const struct cre3_facts *f=abi3_resident_facts();return f?f->h:0;}
 static uint8_t *abi3_current_values(void)
 {return CD3_STATE->current;}
+static uint8_t *abi3_current_knobs(void)
+{return CD3_STATE->knobs;}
+/* The logical 14 value vector of c3ec_values: ten current values, then knobs 5..8. */
+static void abi3_values14(uint8_t *out)
+{
+    const uint8_t *c=CD3_STATE->current,*k=CD3_STATE->knobs;
+    for(uint32_t i=0;i<10;i++)out[i]=c[i];
+    for(uint32_t i=0;i<4;i++)out[10+i]=k[i];
+}
 static uint8_t *abi3_sample_sound_cache(void)
 {return &CD3_STATE->sample_sound_cache;}
 

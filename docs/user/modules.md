@@ -3,7 +3,7 @@
 Applies to Arrhythmia 0.3.0, firmware build 7358. Test status: see the
 [release notes](../../RELEASE-NOTES-0.3.0.md#known-limitations).
 
-A module is a small program that runs on the unit. The release has 10 module files. Each file name starts with a
+A module is a small program that runs on the unit. The release has 11 module files. Each file name starts with a
 number: that number is the pad of the module in the picker.
 
 | Pad | File | Module | Clock | Sound |
@@ -18,6 +18,7 @@ number: that number is the pad of the module in the picker.
 | 11 | `11pulse.mod` | [Pulse](#pulse-pad-11) | yes | no |
 | 17 | `17snake.mod` | [Snake](#snake-pad-17) | no | no |
 | 18 | `18mole.mod` | [Whack-a-mole](#whack-a-mole-pad-18) | yes | no |
+| 19 | `19pong.mod` | [Pong](#pong-pad-19) | no | yes |
 
 "Clock: yes" means that the module follows the sequencer clock. Push **Play** to start it.
 
@@ -58,8 +59,9 @@ The page requires Chrome with Web MIDI and SysEx, and arrhythmia-firmware with t
 1. Close other music applications. Connect the unit by USB, stop playback and select **Connect MIDI**.
 2. Under **Modules**, edit the staged assignments. Select a pad and choose its module, or drop a custom `.mod`
    file into the pad panel. Use a short custom name: up to six characters, A to Z, 0 to 9, `_` or `-`; the loader adds
-   the two-digit pad number. The rows are **Visualizers** (Life, Rain, Balls, Stars, Lights Out), **Other** (Paint,
-   Euclid, Pulse), and **Games** (Snake, Whack-a-mole).
+   the two-digit pad number. The default arrangement has Life, Rain, Balls, Stars and Lights Out on row 1, Paint,
+   Euclid and Pulse on row 2, and Snake, Whack-a-mole and Pong on row 3. The rows are only an order: modules have no
+   categories.
 3. **Reset to default modules** stages the default arrangement above. It does not change the card.
 4. **Write to card** checks the files and shows the exact writes and deletions. Confirm that preview to apply them.
    A reset only removes numbered published module assignments whose bytes match the frozen release by size and CRC. Conflicts
@@ -76,13 +78,13 @@ firmware support and is deferred to 0.3.1; this version cannot save a chosen col
 Card commands run one job at a time and stop a running module. Module **List** and **Verify** can recover helper
 files left by an interrupted write, so they can change the card. The loader does not start modules; use the picker
 on the unit. **Check status** and the engine **Scan card** only read the card. See
-[Engines on track 8](synth.md#engines-on-track-8) for engine files, versions and pack selections.
+[Engines](synth.md#engines-on-track-8) for engine files, versions and pack selections.
 
 ## Start and stop a module
 
 **Shift + Sample Rec** opens the picker.
 
-![The module picker with the 10 module files: each pad with a file is lit in its own colour, Sample Rec is lit](img/module-picker.png)
+![The module picker with the 11 module files: each pad with a file is lit in its own colour, Sample Rec is lit](img/module-picker.png)
 
 * A pad with a file comes on in its own colour. Pads without a file stay dark. With no card, no folder `modules` or no module file, no pad
   comes on.
@@ -109,19 +111,20 @@ No module stops automatically. No module starts automatically at power-on.
 
 ## Notes from the modules
 
-Euclid, Life, Rain and Balls play notes on a selected target track. These rules apply to all four:
+Euclid, Life, Rain, Balls and Pong play notes on a selected target track. These rules apply to all five:
 
 * The notes come from the Note view keyboard of the target track. The module uses the notes that the keyboard shows
   in the two octaves from the original pitch of the sample up. Degree 0 is the lowest of these notes. The higher
-  degrees go up through these notes. Life, Rain and Balls wrap after the highest note. Euclid’s note knob
-  stops at the lowest and highest choices instead of wrapping.
+  degrees go up through these notes. Life, Rain, Balls and Pong wrap after the highest note. Euclid’s note
+  knob stops at the lowest and highest choices instead of wrapping.
 * With scales on (tracks 1 to 8), the notes are in the scale ([scales.md](scales.md)).
 * If the module cannot read the keyboard of the track (for example a slice layout), it plays no notes on that track.
 * Each track plays one module note at a time. A new note on the same track ends the note before it.
-* The notes of Life, Rain and Balls play the sound of the track only. They do not go to MIDI out, and the pattern
-  does not record them. The notes of Euclid also go to MIDI out and to the recorder ([Euclid](#euclid-pad-10)).
-* On track 8, arrhythmia-firmware plays the FM synth when the pack selects the FM engine, and samples otherwise
-  ([synth.md](synth.md#engines-on-track-8)).
+* The notes of Life, Rain, Balls and Pong play the sound of the track only. They do not go to MIDI out, and the
+  pattern does not record them. The notes of Euclid also go to MIDI out and to the recorder
+  ([Euclid](#euclid-pad-10)).
+* Pluggable engines load on track 8. Module notes on that track play the engine that the pack selects, or
+  samples when it selects none ([synth.md](synth.md#engines-on-track-8)).
 
 Paint plays notes differently ([Paint](#paint-pad-9)).
 
@@ -282,6 +285,50 @@ The snake game. Snake makes no sound.
 * After approx. half a second, push a pad to show a new board. Push a pad again to start. The speed stays.
 * The buttons are dim white. They have no function.
 * Snake does not follow the clock.
+
+## Pong (pad 19)
+
+Start: pad 19 in the picker. Pong is on pad 19, the next free pad after Snake and Whack-a-mole. Pads 17 to 24 are
+the Games row of the loader.
+
+![Pong: the blue paddle on the left, the orange paddle on the right, the white ball, macros 1 to 3 lit](img/module-pong.png)
+
+The Pong game for one or two players. A hit plays a note.
+
+* The game starts paused. The ball blinks. Push a pad to start. This push also moves your paddle.
+* **Paddles.** The left paddle (blue) is in column 1. The right paddle (orange) is in column 8. Each paddle is one
+  pad tall.
+* **Pads.** Push a pad in the row where you want your paddle. The paddle moves to that row.
+* **One player** (start value). All pads move the left paddle. The unit plays the right paddle. It moves one row for
+  each step of the ball, toward the row of the ball. It misses approx. one ball in four.
+* **Two players.** Columns 1 to 4 move the left paddle. Columns 5 to 8 move the right paddle.
+* **Ball.** The white ball moves one column in each step, and one row unless it moves straight. It bounces off
+  the top and bottom rows.
+* **Return.** The paddle takes the ball when the ball is in the column next to the paddle, in the row of the
+  paddle. At the next step, the ball goes back:
+  * in the same row direction, if the ball moves up or down. Example: a ball that moves down goes back down.
+  * at an angle toward the middle, if the ball comes straight. From rows 1 and 2 it goes down, from rows 3 and 4
+    it goes up.
+* Each return makes the step one light frame shorter, down to two thirds of the set step time. Each serve starts
+  at the set speed.
+* **Point.** A ball that passes a paddle scores for the other side. The ball flashes red in the paddle column and
+  the pads show the score for approx. one second. Then the ball starts from the middle, toward the side that lost
+  the point.
+* **Score.** One pad for each point: the left points in blue from the left edge, the right points in orange from
+  the right edge.
+* **Game over.** The first side with 5 points wins. The pads show the score. The points of the winner blink.
+* After approx. half a second, push a pad to show a new board. Push a pad again to start. The macro values stay.
+* **Macro 1:** speed. Clockwise is faster. The light of macro 1 shows the speed. One step takes 6 to 48 light
+  frames (approx. 0.06 to 0.5 s). Start value: 24 frames (approx. 0.25 s). Pong follows the light frames of the
+  unit, not the tempo.
+* **Macro 2:** players, 1 (start value, dim light) or 2 (bright light).
+* **Macro 3:** sound: off, or target track 1 to 8 (start value 1). The light is off with no sound. It is brighter
+  for higher tracks.
+* **Sound.** A hit plays a note on the target track ([Notes from the modules](#notes-from-the-modules)). The left
+  paddle plays degrees 0 to 3, the right paddle degrees 4 to 7. The top row plays the highest degree. The velocity
+  is 100. A note lasts approx. 85 ms.
+* The buttons are dim white. They have no function.
+* Pong does not follow the clock.
 
 ## Lights Out (pad 5)
 

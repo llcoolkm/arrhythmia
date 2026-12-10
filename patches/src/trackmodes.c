@@ -332,7 +332,23 @@ static TM_EDIT_INLINE uint32_t tm_edit(struct state *s, tm_edit_fn edit, uint32_
 #if ENGINE_ABI3 && !FAR_PART
 /* Main-task transaction: task ownership protects preparation; IRQs remain live
  * during CRC. Publish reserves producer state before the bounded live copy.
- * A caller already holding PRIMASK retains that mask throughout. */
+ * A caller already holding PRIMASK retains that mask throughout.
+ *
+ * The interrupt-masked span is only: the re-validation of the facts the preparation rested on, publish() (bounded,
+ * no loop over data: see the callbacks), the stores of the words that changed (normally the edited word and the CRC
+ * word) and, when a changed word lies in the mode records, its mirror word. Everything that scales with the block or
+ * the queue (copy, edit, CRC, compare, the producer scan) is prepared before the mask, in a staging copy.
+ * TM_SCRATCH_BYTES behind the staging copy are the callbacks' private plan area (prepare writes it, publish reads
+ * it): zeroed here, never part of the block, never compared or published. */
+#define TM_SCRATCH_BYTES 36u
+#define TM_PLAN(b) ((uint32_t *)((volatile uint8_t *)(b)+TM_EXT_LEN))
+/* store_of(P) == store for a pair store_of() already vouched for: the same three facts, without the range tests
+ * (P and store are the addresses it validated, and are only dereferenced as such). */
+static __attribute__((always_inline)) inline uint32_t tm_store_same(uint32_t P, uint32_t store)
+{
+    return *(volatile uint32_t *)P == P_VT && *(volatile uint32_t *)(P + 0x14) == store &&
+           *(volatile uint32_t *)(store + STORE_LEN) == store;
+}
 static __attribute__((always_inline)) inline uint32_t tm_edit_staged(
     struct state *s,tm_edit_fn prepare,tm_edit_fn publish,uint32_t arg)
 {
@@ -341,7 +357,7 @@ static __attribute__((always_inline)) inline uint32_t tm_edit_staged(
     struct tm *t=tm_attach(s);
     if(!t || !t->store || store_of(t->P)!=t->store)goto done;
     if(t->why!=TM_OK && t->why!=TM_EMPTY){r=TS_READONLY;goto done;}
-    uint32_t words[TM_EXT_LEN/4];
+    uint32_t words[(TM_EXT_LEN+TM_SCRATCH_BYTES)/4];
     uint8_t changed[TM_EXT_LEN/4];
     uint32_t changes=0;
     volatile uint8_t *copy=(volatile uint8_t *)words;
@@ -351,6 +367,7 @@ static __attribute__((always_inline)) inline uint32_t tm_edit_staged(
     if((s->tok&TOK_CONTENT) || phase(project)!=0)goto done;
     if(why==TM_EMPTY && !all_zero(live,TM_EXT_LEN)){r=TS_READONLY;goto done;}
     for(uint32_t i=0;i<TM_EXT_LEN/4;i++)words[i]=((volatile uint32_t *)live)[i];
+    for(uint32_t i=TM_EXT_LEN/4;i<(TM_EXT_LEN+TM_SCRATCH_BYTES)/4;i++)words[i]=0;
     r=prepare(copy,arg|TM_PREPARE);
     if(r!=TS_OK)goto done;
     if(why==TM_EMPTY){
@@ -358,20 +375,34 @@ static __attribute__((always_inline)) inline uint32_t tm_edit_staged(
         copy[6]=(uint8_t)TM_EXT_LEN;copy[7]=(uint8_t)(TM_EXT_LEN>>8);
     }
     wr32(copy+TM_CRC_AT,tm_crc(copy,TM_CRC_AT));
+    /* Which words differ, and which mirrors they touch, decided here with interrupts live. */
+    uint32_t mirror_rec=0,mirror_sc=0;
     for(uint32_t i=0;i<TM_EXT_LEN/4;i++)
-        if(words[i]!=((volatile uint32_t *)live)[i])changed[changes++]=(uint8_t)i;
+        if(words[i]!=((volatile uint32_t *)live)[i]){
+            changed[changes++]=(uint8_t)i;
+            mirror_rec|=i-TM_REC/4<8*TM_REC_LEN/4;
+#if SCALES
+            mirror_sc|=sc_mirrors(i);
+#endif
+        }
     uint32_t irq;
     __asm__ volatile("mrs %0, primask\n\tcpsid i":"=r"(irq)::"memory");
     if(t->store!=store || t->P!=project || t->why!=why ||
-       store_of(project)!=store || (s->tok&TOK_CONTENT) || phase(project)!=0)r=TS_BUSY;
+       !tm_store_same(project,store) || (s->tok&TOK_CONTENT) || phase(project)!=0)r=TS_BUSY;
     else if((r=publish(copy,arg))==TS_OK){
         for(uint32_t i=0;i<changes;i++){
             uint32_t index=changed[i];((volatile uint32_t *)live)[index]=words[index];
         }
-        for(uint32_t i=0;i<8*TM_REC_LEN/4;i++)
-            ((volatile uint32_t *)t->rec)[i]=words[TM_REC/4+i];
+        /* The runtime mirrors follow the live block: a changed word outside the mode records (a patch or EC
+         * byte, and always the CRC word) leaves the record mirror equal already, and one outside the scales
+         * sub-record and the chord record leaves that copy equal. */
+        if(mirror_rec)
+            for(uint32_t i=0;i<changes;i++){
+                uint32_t index=changed[i];
+                if(index-TM_REC/4<8*TM_REC_LEN/4)((volatile uint32_t *)t->rec)[index-TM_REC/4]=words[index];
+            }
 #if SCALES
-        sc_copy(live);
+        if(mirror_sc)sc_copy(live);
 #endif
         t->why=TM_OK;t->writes++;
     }

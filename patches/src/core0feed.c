@@ -237,6 +237,9 @@ static void q0_write(struct q0 *q, uint32_t (*w)[2], uint32_t k)
 #endif
     q->c_batch++;
     q->c_ent += (uint16_t)k;
+#if ENGINE_ABI3
+    q->f3b.back=(uint8_t)f3_back(q->f3b.back,&w[0][0],k);          /* FM 3 (fm3.c f3_drained): where the last record word is in the ring */
+#endif
 }
 
 /* ---- recovery, free count ------------------------------------------------------------------------------------------ */
@@ -290,6 +293,10 @@ static uint32_t abi3_engine_eligible(void) { return 0; }
 static const uint8_t *abi3_engine_header(void) { return 0; }
 static uint32_t abi3_platform_offer(void) { return 0; }
 static uint32_t abi3_control_source(uint32_t id) { (void)id; return 0; }
+static uint32_t engctl_macro_declared(uint32_t source) { (void)source; return 0; }
+static void f3_main(struct a1 *a) { (void)a; }
+static void f3_epoch(struct a1 *a) { (void)a; }
+static void f3_query_sent(uint32_t id,uint32_t arg) { (void)id; (void)arg; }
 #else
 static uint32_t abi3_control_source(uint32_t id);
 #endif
@@ -309,11 +316,13 @@ static void q0_abi3_flush(struct a1 *a)
 }
 static uint32_t q0_stock_waiting(struct a1 *a)
 { struct c3p_entry entry; return c3p_stock_peek(&a->producer,&entry); }
-/* Tune remains part of pitch, while the twelve macros are raw sources. */
+/* Tune remains part of pitch, while the twelve macros are raw sources. The stored value applies only to an engine that
+ * declares a Tune knob (FM class 1, engctl_macro_declared(8)); every other engine plays at the neutral default 64, so a
+ * project saved with an FM Tune offset does not detune it (issue #132). */
 static uint32_t q0_tune(void)
 {
     struct tm *t=tm();
-    const volatile uint8_t *p=t && t->why==TM_OK && t->store ?
+    const volatile uint8_t *p=engctl_macro_declared(8) && t && t->why==TM_OK && t->store ?
         (const volatile uint8_t *)(t->store+TM_EXT+SYN_PATCH_AT):0;
     return (uint32_t)syn_fm_get(p,SF_TUNE);
 }
@@ -321,13 +330,13 @@ static uint32_t q0_abi3_sound(uint32_t slots,uint32_t value)
 {
     return value<(slots?slots:128u)?value:0;
 }
-static void q0_abi3_sources(struct a1 *a, uint32_t values[22])
+static void q0_abi3_sources(struct a1 *a, uint32_t values[26])
 {
     uint32_t ch=pl_channel(rw(PL_R_CELL),A1_T);
     struct tm *t=tm();
     const volatile uint8_t *patch=t && t->why==TM_OK && t->store ?
         (const volatile uint8_t *)(t->store+TM_EXT+SYN_PATCH_AT):0;
-    for (uint32_t i=0;i<22;i++) values[i]=0;
+    for (uint32_t i=0;i<26;i++) values[i]=0;
     for (uint32_t i=0;i<8;i++) values[i]=ch?(PL_GET(ch,6+i)&127u):0;
     values[0]=syn_fb_of_p6(values[0]); /* stored 4..124 -> normalized 0..127 */
     uint32_t slot=ch?PL_GET(ch,0):0;
@@ -342,7 +351,7 @@ static void q0_abi3_sources(struct a1 *a, uint32_t values[22])
         values[14]=bpm16>=320u && bpm16<=4080u?bpm16:0;
     }
     values[15]=a->producer.transport_latest;
-    for (uint32_t i=16;i<22;i++) values[i]=abi3_control_source(i);
+    for (uint32_t i=16;i<26;i++) values[i]=abi3_control_source(i);
 }
 static uint32_t q0_abi3_emit(void *context, const struct c3p_entry *entries, uint32_t n, uint32_t prod, uint32_t epoch)
 {
@@ -368,6 +377,7 @@ static uint32_t q0_abi3_emit(void *context, const struct c3p_entry *entries, uin
             for (uint32_t j=0;j<4;j++) a->gen[j]=0;
             q->sus=0; a->c_alloff++;
         } else if ((w&~0xE00u)==0xA01000u) a->c_kill++;
+        else if (w==0xA0D004u) f3_query_sent((prod+i+1u)&M24,entries[i].w1);      /* FM 3: the QUERY request (its reply carries this id) */
     }
     return 1;
 }
@@ -407,16 +417,49 @@ static uint32_t q0_abi3_user_ready(struct a1 *a)
 static uint32_t abi3_stage_control(uint32_t id, uint32_t value)
 {
     struct a1 *a=a1();
-    if (!q0_abi3_user_ready(a) || !((id>=8 && id<=11) || (id>=16 && id<=21))) return 0;
+    if (!q0_abi3_user_ready(a) || !((id>=8 && id<=11) || (id>=16 && id<=25))) return 0;
     uint32_t accepted=c3p_control(&a->producer,id,value);
     q0_abi3_sync(a); return accepted;
+}
+/* The same capture in two steps for tm_edit_staged (trackmodes.c), where only the second may run with interrupts
+ * masked. Plan: every readiness test and every scan, no write (Main task, interrupts live); it keeps the a1 pointer in
+ * the plan. Commit (under the mask) re-checks exactly these: the producer is open, resync is not latched, count is the
+ * planned count, the target entry still has the planned w0 (all in c3p_control_commit), and the O1 fault is not set
+ * (here). It does NOT re-check anything else q0_abi3_user_ready tested (q0 phase, bulk, reval, excl, busy, eligibility,
+ * wanted, slots, presence bits), and it cannot see a change of the queue contents that keeps count and the target w0
+ * (one entry deleted and one appended). All of that rests on one fact: only Main code writes N and those terms, and
+ * Main is the caller with the scheduler suspended (SUSPEND_ALL from before the plan to after the commit). A context
+ * that is not Main can only latch the producer (c3p_latch: resync, valid bit 15) or set Q0->defer; resync and open are
+ * re-read by the commit, and the valid read-modify-write stays under the mask. A new writer of N outside Main would
+ * break this and must come with a stronger commit check (a test pins the undetected case).
+ * (An entry accepted for a queue that cannot drain right now is harmless: the drain waits for readiness.)
+ * Refused counter: a plan that finds the queue full counts refused here, unmasked, before the later re-validation
+ * under the mask; 0.3.2 counted it only when the publish ran, so after a refusal by the re-validation the counter
+ * can be one higher than 0.3.2 would show. Diagnostic only.
+ * plan is a c3p_plan, 4 words. */
+static uint32_t abi3_plan_control(uint32_t id, uint32_t value, uint32_t *plan)
+{
+    struct a1 *a=a1();
+    if (!q0_abi3_user_ready(a) || !((id>=8 && id<=11) || (id>=16 && id<=25))) return 0;
+    uint32_t r=c3p_control_plan(&a->producer,id,value,(struct c3p_plan *)plan);
+    if (r==2) a->producer.refused++;
+    if (r!=1) { q0_abi3_sync(a); return 0; }    /* as abi3_stage_control: every refusal re-syncs the mirror */
+    ((struct c3p_plan *)plan)->spare=(uint32_t)a;
+    return 1;
+}
+static uint32_t abi3_commit_control(const uint32_t *plan)
+{
+    struct a1 *a=(struct a1 *)((const struct c3p_plan *)plan)->spare;
+    if (!a) return 0;
+    uint32_t accepted=!o1_faulted() && c3p_control_commit(&a->producer,(const struct c3p_plan *)plan);
+    q0_abi3_sync(a); return accepted;       /* as abi3_stage_control: the mirror is re-synced whatever the result */
 }
 static void abi3_project_controls_apply(void)
 {
     struct a1 *a=a1();
     if (!a || !a->producer.open) return;
     if (!q0_abi3_user_ready(a)) { c3p_latch(&a->producer); return; }
-    for (uint32_t id=16;id<22;id++) if ((a->producer.wanted&(1u<<id)) &&
+    for (uint32_t id=16;id<26;id++) if ((a->producer.wanted&(1u<<id)) &&
         !c3p_control(&a->producer,id,abi3_control_source(id))) c3p_latch(&a->producer);
     q0_abi3_sync(a);
 }
@@ -1059,6 +1102,16 @@ static void q0_close(void)
 
 /* ---- Main pass ------------------------------------------------------------------------------------------------------- */
 
+#if ENGINE_ABI3
+/* The queue ABI of the resident file (0x300, or 0x302 for an engine with QUERY): the VERSION of its ready header. */
+static uint32_t q0_ver(void)
+{
+    const uint8_t *header=abi3_engine_header();
+    return header?q0_abi3_u32(header+20):Q0_VERSION;
+}
+#else
+#define q0_ver() Q0_VERSION
+#endif
 static uint32_t q0_header_ok(struct q0 *q)
 {
 #if ENGINE_ABI3
@@ -1137,11 +1190,13 @@ static void q0_open(struct a1 *a, uint32_t now)
     q->bst |= BST_OPENED;
 #endif
 #if ENGINE_ABI3
-    uint32_t values[22], hello[4];
+    uint32_t values[26], hello[4];
     q0_abi3_sources(a,values);
-    ((volatile uint32_t *)hello)[0]=0x030004u;
+    const uint8_t *file=abi3_engine_header();
+    if (!file) { q->ph=Q_HEADER; eng_unlock(sem); return; }     /* the header is gone since the request: ask again from the header */
+    ((volatile uint32_t *)hello)[0]=0x030004u|(q0_abi3_u32(file+20)&255u)<<8;       /* the ABI minor of the file (0 or 2) */
     ((volatile uint32_t *)hello)[3]=*(volatile uint16_t *)0x080101CAu;
-    hello[1]=abi3_platform_offer();
+    hello[1]=abi3_platform_offer()|(q0_abi3_u32(file+32)&4u);                        /* QUERY, to an engine that answers it */
     hello[2]=0x010020u|((uint32_t)a->producer.lanes<<12);
     uint32_t saved; __asm__ volatile("mrs %0, primask\ncpsid i":"=r"(saved)::"memory");
     uint32_t staged=c3p_epoch_ack(&a->producer,q->req,hello,values);
@@ -1149,6 +1204,7 @@ static void q0_open(struct a1 *a, uint32_t now)
     /* A refused barrier waits for room in N at the same epoch; a producer no longer waiting for this epoch (a flush
      * since the request) can never accept its ACK, so the next pass requests a new epoch from the header. */
     if (!staged) { q->ph=a->producer.waiting?Q_REQ_PH:Q_HEADER; q0_trace(6u,c3p_epoch_ack_diagnostic(&a->producer,q->req,hello,values)); eng_unlock(sem); return; }
+    f3_epoch(a);                            /* FM 3: the engine holds no record after the epoch reset: every one is sent */
     q0_abi3_sync(a);
 #else
     a->ad_pub = AD_DEFAULT;
@@ -1189,7 +1245,7 @@ static void q0_reconcile(struct a1 *a, uint32_t now)
     q0_rd(Q0_ACK, 4, r);
 #endif
     q->reval = 0;
-    if (h[0] == Q0_MAGIC && h[1] == Q0_VERSION && h[2] == Q0_READY && r[0] == q->epoch && !r[3] && r[1] == q->prod
+    if (h[0] == Q0_MAGIC && h[1] == q0_ver() && h[2] == Q0_READY && r[0] == q->epoch && !r[3] && r[1] == q->prod
             && ((r[1] - r[2]) & M24) <= Q0_CAP) {
         q->cons = r[2];
         q->t_read = now;
@@ -1288,7 +1344,7 @@ static void q0_service(struct a1 *a)
         if (q->excl)
             goto shut;
         q0_rd(Q0_MAGIC_AT, 4, h);
-        if (h[0] != Q0_MAGIC || h[1] != Q0_VERSION)
+        if (h[0] != Q0_MAGIC || h[1] != q0_ver())
             goto shut;
         if (q->ph == Q_INIT) {
             if (h[2] != Q0_READY || (q->rf & RF_TX))   /* No overlapping initializer; one READY=0 per attempt */

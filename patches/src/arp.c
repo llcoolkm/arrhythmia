@@ -80,6 +80,12 @@ static uint32_t arp_cfg(void)
         return AR_DEF & ~3u;
     return p[7] | (uint32_t)p[3] << 4 | (uint32_t)p[4] << 8 | (uint32_t)p[5] << 12 | (uint32_t)p[6] << 16 | CF_OK;
 }
+
+/* 1 while the arpeggiator is on (the same reading far_arp_in takes). */
+static uint32_t arp_is_on(void)
+{
+    return CF_FLAGS(arp_cfg()) & AF_ON;
+}
 #endif
 
 #if FAR_PART

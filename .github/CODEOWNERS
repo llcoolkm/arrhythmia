@@ -1,0 +1,3 @@
+# Owner review is enforced only when the repository rules require it.
+/.github/ @llcoolkm
+/tools/ @llcoolkm

@@ -114,6 +114,10 @@ int main(int argc, char** argv) try {
     TWord callerSR = 0xe000d4; std::vector<TWord> caller(sizeof(CALLER_REGS) / sizeof(CALLER_REGS[0]), 0);
     std::map<TWord, std::vector<int64_t>> watch;  // pc -> [n, x0min,x0max,x1min,x1max,y0min,y0max,y1min,y1max, negmask]
     const TWord STUB = 0x0200, SENTINEL = 0x0202;
+    // TRACE arms an ordered per-instruction log (pc, charged cycles) of the next BLOCK. When any block was traced the
+    // result also ends with DIS rows (words, length, instruction types, table cost, disassembly of every executed
+    // P word) and one MODEL row, the input of tools/unit_cycles.py. Runs without TRACE write neither.
+    bool traceNext = false, traceUsed = false;
     TWord vecAt = 0x10000;
     std::vector<PokeTrigger> triggers;
     auto poke = [&](EMemArea a, TWord addr, TWord v) { rec.on = false; memory.set(a, addr, v); };
@@ -162,6 +166,7 @@ int main(int argc, char** argv) try {
             std::string p, a, addr, v; row >> p >> a >> addr >> v;
             const EMemArea area = a == "X" ? MemArea_X : a == "Y" ? MemArea_Y : MemArea_P;
             triggers.push_back(PokeTrigger{num(p), area, num(addr), num(v), false});
+        } else if (op == "TRACE") { traceNext = true; traceUsed = true;
         } else if (op == "STARTUP") {
             dsp.regs().sp.var = 0; dsp.regs().sc.var = 0; dsp.setPC(0x2000); rec.on = true; unsigned steps = 0;
             while (dsp.getPC().toWord() != 0x0102 && steps < 1000) { dsp.execInterpreter(); ++steps; }
@@ -174,8 +179,16 @@ int main(int argc, char** argv) try {
             uint64_t steps = 0, c0 = dsp.getCycles(), cEntry = 0, cReturn = 0, cMixer = 0, executed = 0;
             bool entered = false, returned = false, mixed = false, escaped = false, regsOk = true, srOk = true;
             TWord entrySP = 0, entrySC = 0, returnSP = 0, returnSC = 0, entrySR = 0, minSP = 99, maxSP = 0;
+            std::vector<std::pair<TWord, uint64_t>> tlog; TWord tPC = 0; uint64_t tC = 0; bool tOn = false;
+            const bool tracing = traceNext; traceNext = false;
             const TWord engineEntry = shim ? 0x2180 : entry, engineExit = shim ? 0x2004 : 0x0367;
             g_onInstruction = [&](TWord pc) {
+                if (tracing) {
+                    const uint64_t now = dsp.getCycles();
+                    if (tOn) tlog.emplace_back(tPC, now - tC);
+                    tOn = (entered && !returned && pc != engineExit) || (!entered && pc == engineEntry);
+                    tPC = pc; tC = now;
+                }
                 if (++executed > 4000000) { std::cerr << "instruction bound exceeded\n"; std::exit(3); }
                 if (!(pc < 0x400 || (pc >= 0x2000 && pc < 0x4000))) { std::cerr << "escaped to " << std::hex << pc << '\n'; std::exit(4); }
                 if (pc < 0x4000) executedPC[pc] = 1;
@@ -232,6 +245,7 @@ int main(int argc, char** argv) try {
             }
             if (firstWrite) out << '-';
             out << '\n';
+            for (const auto& e : tlog) out << "T " << block << ' ' << std::hex << e.first << std::dec << ' ' << e.second << '\n';
             triggers.clear();
             ++block;
         } else if (op == "DUMP") {
@@ -284,6 +298,20 @@ int main(int argc, char** argv) try {
         if (!executedPC[a]) { ++a; continue; }
         TWord b = a; while (b + 1 < 0x4000 && executedPC[b + 1]) ++b;
         out << "EXEC " << std::hex << a << ' ' << b << std::dec << '\n'; a = b + 1;
+    }
+    if (traceUsed) {
+        for (TWord a = 0x2000; a < 0x4000; ++a) {
+            if (!executedPC[a]) continue;
+            const TWord wa = memory.get(MemArea_P, a), wb = memory.get(MemArea_P, a + 1);
+            std::string text; const uint32_t len = dsp.disassembler().disassemble(text, wa, wb, 0, 0, a);
+            Instruction ia = Invalid, ib = Invalid; dsp.opcodes().getInstructionTypes(wa, ia, ib);
+            out << "DIS " << std::hex << a << ' ' << wa << ' ' << wb << std::dec << ' ' << len << ' ' << int(ia) << ' ' << int(ib)
+                << ' ' << dsp.calcOpcodeCycles(a) << " | " << text << '\n';
+        }
+        // Table cost of MOVE A2,X:>$4F01 (a long absolute move): 3 in the pinned interpreter, 2 with lab-lim.patch.
+        const TWord probe = 0x3f000;
+        poke(MemArea_P, probe, 0x527000); poke(MemArea_P, probe + 1, 0x4f01);
+        out << "MODEL long_absolute_move_cycles=" << dsp.calcOpcodeCycles(probe) << '\n';
     }
     for (const auto& w : watch) {
         out << "WATCH " << std::hex << w.first << std::dec;

@@ -114,6 +114,14 @@ static void sc_copy(const volatile uint8_t *b)
     c->rec_root = (uint8_t)syn_rec_get(rec, SR_ROOT);
 }
 
+/* Does the changed 32-bit word `word` of the block lie in what sc_copy mirrors (the sub-record, the chord record)?
+ * tm_edit_staged refreshes the copy only then: every writer of those bytes refreshes it, so an edit elsewhere (a patch
+ * byte, an EC byte, the CRC) leaves it equal to the block already. */
+static uint32_t sc_mirrors(uint32_t word)
+{
+    return word - SC_SUB_AT / 4 < SC_SUB_LEN / 4 || word - SYN_REC_AT / 4 < SYN_REC_LEN / 4;
+}
+
 #if PG_NAV
 /* PG_NAV (eight scales): a stored scale byte as it plays and shows. Phrygian (3) -> natural minor, Lydian (4) -> major,
  * out of range -> major. The stored byte is never rewritten (no format change); every reader goes through

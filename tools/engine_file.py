@@ -7,14 +7,25 @@
     python3 -I tools/engine_file.py convert in.dse out.dse --kind fm --abi N [--build N]
                                                                       a stage-1 CRE1 file to CRE2
     python3 -I tools/engine_file.py show file.dse
-    python3 -I tools/engine_file.py inspect3|check3 file.dse
+    python3 -I tools/engine_file.py inspect3|check3 [--card] file.dse
+                                                                      --card: the card loader's size bound (28,672 B);
+                                                                      a file over 15,360 B is "card install only"
     python3 -I tools/engine_file.py ui3 in.dse out.dse [--macro-hues 4,4,4]
-        [--chords 0|1] [--poly-allowed 1,2,4 --poly-default 2]
+        [--chords 0|1] [--poly-allowed 1,2,4 --poly-default 2] [--minor 1|2]
+    python3 -I tools/engine_file.py minor2 in.dse out.dse             a minor 0 or 1 file as format minor 2
 
 CRE3 format minor (+6): ui3 writes format minor 1, the stable engine file format of firmware 0.3.2
 (header byte table: tools/cre3_check.py). It accepts a legacy input at minor 0 or 1 with +27 = 0 and
 changes only the header. inspect3 reports format_minor, also for a file it refuses. Minor 0 stays
 valid for a legacy file (+27 = 0, no declarations); such a file also loads on firmware 0.3.1.
+Format minor 2 (engine page knobs 5 to 8, firmware build 7448 and later) is written only on request:
+ui3 --minor 2, or the minor2 command for a file that already has its declarations. Both change only
++6 and the header CRC, and refuse a file that minor 2 would read differently: a kind 4 surface 0
+declaration on a class other than FM (check 23), or kind 4 surface 2 records that are not in source
+order 17, 18, ... without gaps (at minor 2 the knob of a record is its source, at minor 1 its rank).
+A format minor 2 file may also carry the two step tool records (kind 7 on surface 1: tool 0 accent, 1 slide; check 24;
+firmware build 7452 and later, policy field step_tools_from_app_build). add_step_tools appends them to a minor 2 file;
+the reader (cre3_check.parse) lists them in info['controls'] and positions them like a toggle.
 The fm, reheader and convert commands write CRE2, which has no format minor field.
 
 The 32-byte little-endian header ('CRE2'):
@@ -155,15 +166,20 @@ def _opts(a, allowed):
     return o
 
 
-def inspect_cre3(path, *, details):
-    """Read the file and report its static eligibility for this release."""
+def inspect_cre3(path, *, details, card=False):
+    """Read the file and report its static eligibility for this release.
+
+    card=True applies the card loader's size bound (28,672 bytes) instead of the USB writer's (15,360) and adds
+    install ('usb' or 'card') and classification ('card install only' above the USB bound) to the checks."""
     import cre3_check
 
     with open(path, 'rb') as stream:
         data = stream.read()
     checks = dict(static_eligible=True, runtime_check_14='NOT_RUN', device_admissible=False, errors=[])
     try:
-        cre3_check.check(data)
+        result = cre3_check.check(data, card=card)
+        if card:
+            checks.update(install=result['install'], classification=result['classification'])
     except ValueError as exc:
         checks.update(static_eligible=False, errors=[str(exc)])
     if details:
@@ -181,8 +197,11 @@ def inspect_cre3(path, *, details):
     return int(not checks['static_eligible'])
 
 
-def ui3(data, *, macro_hues=(4, 4, 4), chords=False, poly_allowed=(), poly_default=0):
-    """Declare engine config controls without changing DSP instructions or the settings key."""
+def ui3(data, *, macro_hues=(4, 4, 4), chords=False, poly_allowed=(), poly_default=0, format_minor=1):
+    """Declare engine config controls without changing DSP instructions or the settings key.
+
+    The file is written at format minor 1; format_minor=2 then applies to_minor2 (refused if minor 2 reads it differently)."""
+    need(format_minor in (1, 2), 'format minor must be 1 or 2')
     import cre3_check
     info = cre3_check.parse(data)
     need(info['ui_capabilities'] == 0, 'ui3 expects a legacy header without UI declarations')
@@ -222,6 +241,57 @@ def ui3(data, *, macro_hues=(4, 4, 4), chords=False, poly_allowed=(), poly_defau
     output = bytes(header) + data[h:]
     need(output[len(header):] == info['body'], 'DSP body changed')
     cre3_check.check(output)
+    return to_minor2(output) if format_minor == 2 else output
+
+
+def to_minor2(data):
+    """The file as format minor 2: +6 and the header CRC change, nothing else (DESIGN: minor 1 to minor 2)."""
+    import cre3_check
+    info = cre3_check.parse(data)
+    need(info['format_minor'] in (0, 1), f"format minor {info['format_minor']}: only a minor 0 or 1 file is converted")
+    records = [bytes.fromhex(r) for r in info['controls']]
+    need(info['engine_class'] == 1 or not any(r[0] & 0x3f == 0x04 for r in records),
+         'a kind 4 surface 0 declaration on a class other than FM is refused at minor 2 (check 23): '
+         'declare knobs 6 to 8 as kind 4 surface 2 records of sources 23 to 25')
+    sources = [r[1] for r in records if r[0] & 0x3f == 0x24]
+    need(sources == list(range(17, 17 + len(sources))),
+         'kind 4 surface 2 records must be in source order 17, 18, ... without gaps: at minor 2 the knob '
+         'of a record is its source, at minor 1 its rank, so this file would place its knobs differently')
+    h = info['header_size']
+    header = bytearray(data[:h])
+    struct.pack_into('<H', header, 6, 2)
+    header[60:64] = bytes(4)
+    struct.pack_into('<I', header, 60, zlib.crc32(header))
+    output = bytes(header) + data[h:]
+    need(output[h:] == info['body'], 'DSP body changed')
+    cre3_check.check(output)
+    return output
+
+
+def add_step_tools(data, tools=(0, 1), bright=4, dim=1):
+    """A format minor 2 file with step tool records (kind 7, surface 1) appended after its other control records.
+
+    tools: distinct tool numbers, 0 accent and 1 slide; each tool takes one pad, placed like a toggle in record order.
+    A tool needs no settings key and no wanted source. Only the header changes; the file must stay valid (check 24)."""
+    import cre3_check
+    info = cre3_check.parse(data)
+    need(info['format_minor'] == 2, 'step tool records need format minor 2')
+    tools = tuple(tools)
+    need(tools and all(type(t) is int and t in (0, 1) for t in tools) and len(set(tools)) == len(tools),
+         'step tools must be distinct values from 0 (accent) and 1 (slide)')
+    need(all(type(h) is int and 0 <= h <= 7 for h in (bright, dim)), 'step tool hues must be integers from 0 to 7')
+    records = [bytes.fromhex(r) for r in info['controls']] + [bytes((0x17, t, 0, 0, 0, 0, bright | dim << 4, 0)) for t in tools]
+    need(len(records) <= 16, 'control declaration count exceeds 16')
+    h, count, tables = info['header_size'], data[26], data[25]
+    start = 64 + 8*tables
+    header = bytearray(data[:start] + b''.join(records) + data[start + 8*count:h])
+    header[26] = len(records)
+    struct.pack_into('<H', header, 4, len(header))
+    header[60:64] = bytes(4)
+    struct.pack_into('<I', header, 60, zlib.crc32(header))
+    output = bytes(header) + data[h:]
+    need(output[len(header):] == info['body'], 'DSP body changed')
+    cre3_check.check(output)
     return output
 
 
@@ -229,15 +299,20 @@ def main(a):
     """The CLI: every input read and checked and the result built before the output is touched. Returns the code."""
     try:
         if a[:1] == ["ui3"] and len(a) >= 3:
-            o = _opts(a[3:], ("--macro-hues", "--chords", "--poly-allowed", "--poly-default"))
+            o = _opts(a[3:], ("--macro-hues", "--chords", "--poly-allowed", "--poly-default", "--minor"))
             need(o.get("--chords", "0") in ("0", "1"), '--chords must be 0 or 1')
+            need(o.get("--minor", "1") in ("1", "2"), '--minor must be 1 or 2')
             hues = tuple(int(v, 0) for v in o.get("--macro-hues", "4,4,4").split(","))
             allowed = tuple(int(v, 0) for v in o.get("--poly-allowed", "").split(",") if v)
             out = ui3(open(a[1], "rb").read(), macro_hues=hues, chords=o.get("--chords", "0") == "1",
-                      poly_allowed=allowed, poly_default=int(o.get("--poly-default", "0"), 0))
+                      poly_allowed=allowed, poly_default=int(o.get("--poly-default", "0"), 0), format_minor=int(o.get("--minor", "1")))
+        elif a[:1] == ["minor2"] and len(a) == 3:
+            out = to_minor2(open(a[1], "rb").read())
         elif a and a[0] in ("inspect3", "check3"):
-            need(len(a) == 2, f"{a[0]} FILE")
-            return inspect_cre3(a[1], details=a[0] == "inspect3")
+            card = "--card" in a[1:]
+            rest = [x for x in a[1:] if x != "--card"]
+            need(len(rest) == 1, f"{a[0]} [--card] FILE")
+            return inspect_cre3(rest[0], details=a[0] == "inspect3", card=card)
         elif a and a[0] in ("make3", "wrap3", "rewrap3"):
             try:
                 import abi3_file

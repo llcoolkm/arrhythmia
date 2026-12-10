@@ -99,7 +99,7 @@ assert.equal(ML.allowed(Uint8Array.from([...ML.PRE,0x10,0x10,0xF7])),false);
 assert.ok(!Object.keys(LL.enc).some(k=>/load/i.test(k)));
 assert.doesNotMatch(html,/Load now|Track 8 plays|0x10, 0x10/);
 assert.match(html,/<title>Arrhythmia: loader<\/title>/);
-assert.match(html,/<p class="sub">Track 8 instrument<\/p>/);
+assert.doesNotMatch(html,/<p class="sub">Track 8 instrument<\/p>|A card command stops a running module/);   // #206
 assert.doesNotMatch(html,/loaded with pack|Empty pads start nothing/);
 assert.throws(()=>LL.checkEngine(new Uint8Array(35)),/header/);
 const fake=new Uint8Array(35),d=new DataView(fake.buffer);d.setUint32(0,0x32455243,true);d.setUint32(4,1,true);

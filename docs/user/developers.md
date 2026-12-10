@@ -204,7 +204,7 @@ The host tool `tools/module.py` also has these `card` commands:
 | Command | Function |
 |---|---|
 | `card engine DEVICE PACK NAME` | Writes the `engine.cfg` of a pack. `NAME` is an engine name without `.dse`, or `none`. Use `default` for `engines/default.cfg`. |
-| `card engine-put DEVICE FILE.dse` | Installs an engine file as `engines/<name>.dse`. Before the write, the unit applies every file check of engine ABI 3; the file is at most 15,360 bytes. Read-back follows. |
+| `card engine-put DEVICE FILE.dse` | Installs an engine file as `engines/<name>.dse`. Before the write, the unit applies every file check of engine ABI 3; the file is at most 15,360 bytes, or 28,672 bytes in chunks on firmware with the chunked writer. Read-back follows. |
 | `card engine-verify DEVICE fm` | Recovers interrupted helper files if needed, then verifies the engine; this can modify the card. |
 | `card engstatus DEVICE` | Prints the engine state. Read-only. |
 
@@ -219,10 +219,10 @@ before another write. Recovery of engine helper files happens on the next put or
 boot. Until recovery, a missing engine makes the pack play samples. The loader's read-only scan does not invoke
 `engine-verify`. The [scan reference](../dev/loader-scan.md) describes framing, row limits and selection states.
 
-`fm.dse` version 2.1.0 is independent of firmware 0.3.2. Its engine version word (header +28) is the marked semantic
-version `0x80020100`. Engine admission applies the checks of [engine ABI 3](engines-dev.md#checks); version comparison
-does not replace them. The release file is 15,329 bytes, SHA-256
-`e5f074d5b69fc7a27d2b9340acda7dd975849220bbc367cdb2c2125d553da489`, and declares 65,626 cycles. A checksum difference
+`fm.dse` version 3.0.1 is independent of firmware 0.3.3. Its engine version word (header +28) is the marked semantic
+version `0x80030001`. Engine admission applies the checks of [engine ABI 3](engines-dev.md#checks); version comparison
+does not replace them. The release file is 25,600 bytes, SHA-256
+`6d83414f68218cba2c271a97bb8ea857b114cbb957c4df4f589e1d6250522ce9`, and declares 65,626 cycles. A checksum difference
 alone establishes no version ordering. To write your own engine, read [engines for developers](engines-dev.md),
 including its [restricted instruction sequences](engines-dev.md#restricted-instruction-sequences).
 
@@ -283,14 +283,14 @@ uint32_t host_midi(uint32_t msg);
 * All calls only queue the request. They return 1 if the request is in the queue. The queue has 8 slots, shared by
   all calls. The unit handles a maximum of 2 router calls per Main pass (no fixed rate per millisecond). Note offs
   are never lost.
-* In arrhythmia-firmware, `host_note(7, ...)` and `host_note_port(7, ...)` play the selected track 8 engine,
+* In arrhythmia-firmware, `host_note(7, ...)` and `host_note_port(7, ...)` play the selected engine,
   or samples when none is selected. In arrhythmia-devkit, they play the sample of track 8, as on stock.
 
 ## Examples and source
 
-The folder `modules/` holds the source of the ten release modules and the shared header `module_common.h`:
-`paint.c`, `euclid.c`, `life.c`, `rain.c`, `balls.c`, `pulse.c`, `stars.c`, `snake.c`, `lights.c` and `mole.c`. The
-built `.mod` files are release assets. The module files web page also has them
+The folder `modules/` holds the source of the eleven release modules and the shared header `module_common.h`:
+`paint.c`, `euclid.c`, `life.c`, `rain.c`, `balls.c`, `pulse.c`, `stars.c`, `snake.c`, `lights.c`, `mole.c` and
+`pong.c`. The built `.mod` files are release assets. The module files web page also has them
 ([add modules with the web page](modules.md#add-modules-with-the-web-page)).
 
 * Build a module from its source, for example `09paint.mod`:
