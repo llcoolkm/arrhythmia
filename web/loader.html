@@ -24,6 +24,11 @@ main { max-width:760px; margin:0 auto; padding:24px 16px 120px; }
 #dock { position:fixed; left:0; right:0; bottom:0; z-index:10; display:flex; flex-direction:column; align-items:center; gap:6px; padding:8px max(16px, env(safe-area-inset-left, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)); background:var(--card); border-top:1px solid var(--line); }
 #dock progress { width:min(720px, 100%); height:8px; }
 #status { text-align:center; }
+#dock-unit { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; }
+.chip { display:flex; flex-direction:column; min-width:96px; padding:4px 10px; border:1px solid var(--line); border-left:4px solid var(--muted); border-radius:6px; background:var(--bg); line-height:1.25; }
+.chip small { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
+.chip b { font-weight:600; }
+.chip.ok { border-left-color:var(--ok); } .chip.warn { border-left-color:var(--warn); } .chip.bad { border-left-color:var(--bad); } .chip.busy { border-left-color:var(--accent); }
 h1 { font-size:1.4em; margin:0 0 4px; }
 h2 { font-size:1.05em; margin:0 0 8px; }
 .sub { color:var(--muted); margin:0 0 20px; }
@@ -113,7 +118,7 @@ progress { width:100%; height:18px; }
 
 <section>
 <h2>Log</h2>
-<div id="dock"><div id="dock-unit" class="state"></div><progress id="bar" max="1" value="0"></progress><div id="status"></div><button id="reconcile" style="display:none">Check status</button></div>
+<div id="dock"><div id="dock-unit"></div><progress id="bar" max="1" value="0"></progress><div id="status"></div><button id="reconcile" style="display:none">Check status</button></div>
 <div id="log" class="mono"></div>
 </section>
 </main>
@@ -1395,7 +1400,12 @@ function refresh() {
   const linked = !!(session && session.link && !session.link.err && supported) && !running && !connecting;
   const ready = linked && !ctx.pending && !ctx.needsScan;
   const open = !!(session && session.link && !session.link.err);
-  $('dock-unit').textContent = !open ? 'Unit: not connected' : `Unit: connected${appBuild ? ` · build ${appBuild}` : ''}${connecting ? ' · connecting' : ''}${snapshot && !snapshot.flags ? ' · card scanned' : ''}${running ? ' · busy: wait' : ''}${!running && ctx.needsScan ? ' · select Scan card' : ''}${ctx.pending ? ' · outcome unknown: select Check status' : ''}`;
+  const chip=(k,v,c)=>{const d=el('div','','chip '+c);d.append(el('small',k),el('b',v));return d;};
+  $('dock-unit').replaceChildren(
+   chip('Unit', !open ? 'Not connected' : connecting ? 'Connecting' : 'Connected', !open ? 'bad' : connecting ? 'busy' : 'ok'),
+   chip('Build', appBuild ? String(appBuild) : '-', appBuild ? (supported ? 'ok' : 'bad') : ''),
+   chip('Card', !open ? '-' : snapshot && snapshot.flags ? 'Unreadable' : snapshot && !ctx.needsScan ? 'Scanned' : 'Select Scan card', !open ? '' : snapshot && snapshot.flags ? 'bad' : snapshot && !ctx.needsScan ? 'ok' : 'warn'),
+   chip('Job', running ? 'Busy: wait' : ctx.pending ? 'Unknown: Check status' : 'Idle', running ? 'busy' : ctx.pending ? 'warn' : ''));
   $('reconcile').style.display = ctx.pending ? '' : 'none';
   $('reconcile').disabled = !linked;
   $('connect').disabled = running || connecting || !!session;
