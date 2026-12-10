@@ -68,7 +68,7 @@ BEGIN_BUSY = PREFIX + bytes([NAK]) + bytes(11) + b"\x03\xF7"
 CHUNK = 0x2000
 # Application builds whose transfer code was compared with the stock 2.0.1 firmware (identical except the status hooks
 # of the Circus Arrhythmia FM builds, which answer the status query).
-BUILDS = {5706: "stock 2.0.1", 7338: "Circus Arrhythmia FM 0.2.2 (test build)", 7339: "Circus Arrhythmia FM 0.2.2",
+BUILDS = {5706: "stock 2.0.1", 7474: "Arrhythmia 0.3.3", 7338: "Circus Arrhythmia FM 0.2.2 (test build)", 7339: "Circus Arrhythmia FM 0.2.2",
           7340: "Circus Arrhythmia FM 0.2.2 (test build)"}
 STATUS_BUILDS = {7338, 7339, 7340}
 RELEASES = {7229: "Circus Arrhythmia FM 0.1.0", 7261: "Circus Arrhythmia FM 0.1.1", 7323: "Circus Arrhythmia FM 0.2.0",
@@ -308,8 +308,8 @@ class Unit:
         self.build = parse_version(self._recv(VERSION_PREFIX))
         if self.build not in BUILDS:
             raise Refused(f"the unit runs {RELEASES.get(self.build, f'firmware build {self.build}')}; reading from "
-                          "the unit needs Circus Arrhythmia FM 0.2.2 or the stock firmware 2.0.1: update to Circus "
-                          "Arrhythmia FM 0.2.2, or export from a copy of the card")
+                          "the unit needs Arrhythmia 0.3.3 or the stock firmware 2.0.1: update the firmware, "
+                          "or export from a copy of the card")
         return self.build
 
     def begin(self):

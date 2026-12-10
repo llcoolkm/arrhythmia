@@ -73,7 +73,7 @@ the folders <span class="mono">Sessions</span>, the samples in the folders <span
 unchanged) gives a MIDI file and the mapping without sample files.</p>
 <div class="row"><button id="unit">Read from unit</button></div>
 <p>Read from unit lists the projects of a unit on USB; selecting a project reads it and the samples it plays. The
-unit runs the stock firmware 2.0.1 (reading from Arrhythmia 0.3.3 is not yet verified: use a copy of the card), is stopped, and no other program (Components, the
+unit runs Arrhythmia 0.3.3 or the stock firmware 2.0.1, is stopped, and no other program (Components, the
 installer, a DAW) uses its MIDI port. Touch no control while the page reads. Chrome asks for MIDI access once.</p>
 <div id="found" class="mono"></div>
 <div id="unitlog" class="mono"></div>
@@ -678,7 +678,7 @@ const STATUS_REQ = Uint8Array.from([0xF0, 0x00, 0x20, 0x29, 0x00, 0x60, 0x0D, 0x
 const X = { BEGIN: 0x40, END: 0x41, START: 0x01, DATA: 0x02, FINISH: 0x03, ACK: 0x04, NAK: 0x05, ABSENT: 0x06,
             SIZE: 0x0A, LIST: 0x0B, ENTRY: 0x0C, SESSIONS: 3, PCM: 5 };
 const X_CHUNK = 0x2000, X_TIMEOUT_MS = 5000, X_IDLE_MS = 1000, X_BUDGET_MS = 5000;
-const X_BUILDS = { 5706: 'stock 2.0.1', 7338: 'Circus Arrhythmia FM 0.2.2 (test build)',
+const X_BUILDS = { 5706: 'stock 2.0.1', 7474: 'Arrhythmia 0.3.3', 7338: 'Circus Arrhythmia FM 0.2.2 (test build)',
                    7339: 'Circus Arrhythmia FM 0.2.2', 7340: 'Circus Arrhythmia FM 0.2.2 (test build)' };
 const X_STATUS_BUILDS = new Set([7338, 7339, 7340]);
 const X_RELEASES = { 7229: 'Circus Arrhythmia FM 0.1.0', 7261: 'Circus Arrhythmia FM 0.1.1', 7323: 'Circus Arrhythmia FM 0.2.0',
@@ -799,7 +799,7 @@ class Unit {
     this.build = m[13] << 14 | m[14] << 7 | m[15];
     if (!X_BUILDS[this.build])
       throw new Refused(`the unit runs ${X_RELEASES[this.build] || `firmware build ${this.build}`}; reading from the unit ` +
-                        'is not yet verified on this firmware: export from a copy of the card');
+                        'needs Arrhythmia 0.3.3 or the stock firmware 2.0.1: update the firmware, or export from a copy of the card');
     return this.build;
   }
   async begin() {

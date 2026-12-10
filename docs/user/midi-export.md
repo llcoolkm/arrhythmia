@@ -88,8 +88,7 @@ modified. During each read the unit is in its transfer state for a few seconds.
 
 Requirements:
 
-* The unit runs the stock firmware 2.0.1. Reading from Arrhythmia 0.3.3 over USB is not yet verified: export from a
-  copy of the card.
+* The unit runs Arrhythmia 0.3.3 or the stock firmware 2.0.1.
 * The sequencer is stopped.
 * No other program uses the unit's MIDI port: close Components, the installer page and any DAW.
 
