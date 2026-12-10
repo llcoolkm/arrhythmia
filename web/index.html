@@ -37,17 +37,37 @@ progress { width:100%; height:18px; }
 #log { max-height:220px; overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:6px;
        padding:8px; white-space:pre-wrap; margin-top:8px; }
 details summary { cursor:pointer; color:var(--muted); }
+body.setup main > h1, body.setup main > p.sub, body.setup main > details, body.setup section h2,
+body.setup #next, body.setup #stockbtn, body.setup #save, body.setup #buildrow, body.setup #builddesc { display:none; }
+#wiz .steps { color:var(--muted); font-size:.9em; margin:0 0 6px; }
+#wiz h2 { font-size:1.3em; margin:0 0 10px; }
+#wiz ol { padding-left:1.3em; }
+.nav { display:flex; justify-content:space-between; gap:8px; margin:6px 0 14px; }
 </style>
 </head>
 <body>
 <main>
+<section id="wiz" hidden>
+<p class="steps" id="wiz-step"></p>
+<div id="wiz-1">
+<h2>Connect the unit</h2>
+<p>Close Novation Components and other music apps. Connect the unit to the computer with a USB cable. Then select <b>Connect MIDI</b> below.</p>
+</div>
+<div id="wiz-2" hidden>
+<h2>Install the firmware</h2>
+<ol><li>Download the Novation firmware 2.0.1: <a href="https://components.novationmusic.com/api/v2/firmwares/169/file">circuitrhythm-firmware-5706.syx</a>.</li>
+<li>Below, select the downloaded file.</li>
+<li>Select <b>Install</b>. When <b>Play</b> flashes on the unit, press <b>Play</b>.</li></ol>
+</div>
+<p id="wiz-note"></p>
+</section>
 <h1>Arrhythmia</h1>
 <p class="sub">Custom firmware for the Novation Circuit Rhythm. An independent project, not affiliated with or endorsed
 by the maker of the instrument.</p>
 <p class="sub">This installer runs in Chrome (tested; Edge untested) with Web MIDI and SysEx. Your stock firmware file is patched
 locally in this page; nothing is uploaded. Release: <span id="relname" class="mono">none</span></p>
 
-<section>
+<section id="s-connect">
 <h2>1. Connect the unit</h2>
 <p>Close Components and any other music app, then connect the unit by USB.</p>
 <div class="row"><button id="connect" class="primary">Connect MIDI</button>
@@ -55,17 +75,17 @@ locally in this page; nothing is uploaded. Release: <span id="relname" class="mo
 <div id="unit" class="mono"></div>
 </section>
 
-<section>
+<section id="s-file">
 <h2>2. Choose the stock firmware</h2>
 <p>The stock firmware 5706 file you downloaded (<a href="https://github.com/llcoolkm/arrhythmia#install">download link</a>). Any file name works.</p>
 <div class="row"><input type="file" id="stock" accept=".syx"></div>
-<div class="row"><label for="build">Image:</label> <select id="build" disabled></select></div>
+<div class="row" id="buildrow"><label for="build">Image:</label> <select id="build" disabled></select></div>
 <div id="builddesc" class="sub"></div>
 <div id="files"></div>
 <div class="row"><a id="save" style="display:none">Save patched .syx</a></div>
 </section>
 
-<section>
+<section id="s-install">
 <h2>3. Install</h2>
 <p>Leave the unit idle and keep this tab open. When Play flashes on the unit, press <b>Play</b>. Unplugging before the transfer finishes leaves the installed firmware untouched.</p>
 <div class="row"><button id="install" class="primary" disabled>Install</button>
@@ -76,6 +96,8 @@ locally in this page; nothing is uploaded. Release: <span id="relname" class="mo
 <p id="next" hidden>Next: put the engines on the microSD card. Open the <a href="loader.html">loader</a>, connect the unit, press <b>Scan card</b>, then <b>Put engines on the card</b>. All engines are selected by default.</p>
 <div id="log" class="mono"></div>
 </section>
+
+<div id="wiz-nav" class="nav" hidden><button id="wiz-back">Back</button><button id="wiz-next" class="primary" disabled>Next</button></div>
 
 <details><summary>Developer: load another release JSON</summary>
 <div class="row"><input type="file" id="relfile" accept=".json"></div></details>
@@ -633,6 +655,8 @@ if (typeof module !== 'undefined') module.exports = CR;
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
+const setupMode = new URLSearchParams(location.search).has('setup');   // the step-by-step setup (wizard)
+let wizStep = 1, unitApp = null, unitBootOk = false, firmwareDone = false;
 const PRODUCT = 'Arrhythmia';
 const OLD_PRODUCT = 'Arrhythmia';   // name of the releases before the rename
 const FILE_PRODUCT = 'Arrhythmia'; // file names keep the old spelling
@@ -689,6 +713,7 @@ function refresh() {
   $('check').disabled = busy || !session;
   $('port').disabled = busy || !session;
   $('cancel').disabled = !busy || (running.state && running.state.finishSent);
+  if (setupMode) wizRefresh();
 }
 
 function fillPorts() {
@@ -706,7 +731,8 @@ async function openSelected() {
   catch (e) { $('unit').innerHTML = ''; line($('unit'), e.message, 'bad'); log(e.message, 'bad'); return false; }
 }
 
-$('connect').onclick = async () => {
+async function connect() {
+  if (session) return;
   if (!navigator.requestMIDIAccess) { log('This browser has no Web MIDI. Use Chrome (Edge is untested).', 'bad'); return; }
   try { access = await navigator.requestMIDIAccess({ sysex: true }); }
   catch (e) { log(`MIDI access refused (${e.name}). Allow MIDI and SysEx for this page.`, 'bad'); return; }
@@ -723,18 +749,20 @@ $('connect').onclick = async () => {
   $('connect').textContent = 'MIDI connected';
   if (session.pairs().length) await check();
   refresh();
-};
+}
+$('connect').onclick = connect;
 $('port').onchange = () => { session.close(); refresh(); };
 
 async function check() {
   if (!(session.link && !session.link.err && session.pair && session.pair.name === $('port').value) &&
       !(await openSelected())) { refresh(); return; }
-  $('unit').innerHTML = '';
+  $('unit').innerHTML = ''; unitApp = null; unitBootOk = false;
   try {
     const v = await CR.probeVersion(session.link);
     if (!v) line($('unit'), 'No version reply. Is the unit on and running its normal firmware (not bootloader mode)?', 'bad');
     else {
       const ok = v.boot.build === 4799;
+      unitApp = v.app.build; unitBootOk = ok;
       line($('unit'), `bootloader ${v.boot.build}, running ${appName(v.app.build)}`, ok ? 'ok' : 'bad');
       if (!ok) line($('unit'), 'Unexpected bootloader: this page supports one instrument only.', 'bad');
     }
@@ -802,6 +830,7 @@ async function run(payload, what) {
     $('bar').value = 1;
     status(`Done: the unit runs ${appName(r.label)}.`, 'ok'); log(`installed, build ${r.label}`, 'ok');
     $('next').hidden = !(release && CR.builds(release).some(b => b.name === 'firmware' && b.output.label === r.label));
+    firmwareDone = !$('next').hidden; unitApp = r.label;
   } catch (e) {
     prompt(false);
     const tail = e.untouched ? ' The installed firmware is untouched.' : '';
@@ -820,6 +849,35 @@ $('cancel').onclick = () => {
   if (!running || (running.state && running.state.finishSent) || !session.link) return;
   session.link.abort(new CR.FlashError('cancelled', 'cancelled by you before FINISH; power-cycle the unit to leave the update prompt; the installed firmware is untouched.', true));
 };
+// ---- setup (wizard): steps 1 and 2; steps 3 to 5 are on the loader page (loader.html?setup)
+function firmwareLabel() { const b = release && CR.builds(release).find(x => x.name === 'firmware'); return b ? b.output.label : null; }
+function wizRefresh() {
+  if (!setupMode) return;
+  const current = unitBootOk && unitApp === firmwareLabel();
+  $('wiz-next').disabled = !!running || (wizStep === 1 ? !unitBootOk : !firmwareDone);
+  $('wiz-back').disabled = !!running;
+  $('wiz-note').className = '';
+  $('wiz-note').textContent = wizStep === 1 && unitBootOk ? (current ? `${PRODUCT} ${relVersion()} is on the unit. Select Next.` : `Select Next to install ${PRODUCT} ${relVersion()}.`)
+    : wizStep === 2 && firmwareDone ? 'The firmware is installed. Select Next.' : '';
+  if ($('wiz-note').textContent) $('wiz-note').className = 'ok';
+}
+function wizShow() {
+  $('wiz-step').textContent = `Step ${wizStep} of 5`;
+  $('wiz-1').hidden = wizStep !== 1; $('wiz-2').hidden = wizStep !== 2;
+  $('s-connect').hidden = wizStep !== 1; $('s-file').hidden = wizStep !== 2; $('s-install').hidden = wizStep !== 2;
+  wizRefresh();
+}
+if (setupMode) {
+  document.body.classList.add('setup'); $('wiz').hidden = false; $('wiz-nav').hidden = false; document.title = 'Arrhythmia: setup';
+  if (release && CR.builds(release).some(b => b.name === 'firmware')) { $('build').value = 'firmware'; buildChanged(); }
+  $('wiz-next').onclick = () => {
+    if (wizStep === 1 && !(unitBootOk && unitApp === firmwareLabel())) { wizStep = 2; wizShow(); return; }
+    location.href = 'loader.html?setup';
+  };
+  $('wiz-back').onclick = () => { if (wizStep === 2) { wizStep = 1; wizShow(); } };
+  wizShow();
+  if (navigator.permissions) navigator.permissions.query({ name: 'midi', sysex: true }).then(p => { if (p.state === 'granted') connect(); }).catch(() => {});
+}
 window.addEventListener('beforeunload', e => { if (running) { e.preventDefault(); e.returnValue = ''; } });
 refresh();
 })();

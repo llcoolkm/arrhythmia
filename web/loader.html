@@ -30,6 +30,12 @@ main { max-width:760px; margin:0 auto; padding:24px 16px 120px; }
 .chip b { font-weight:600; }
 .chip.ok b { color:var(--ok); } .chip.warn b { color:var(--warn); } .chip.bad b { color:var(--bad); } .chip.busy b { color:var(--accent); }
 h1 { font-size:1.4em; margin:0 0 4px; }
+body.setup main > :not(#wiz) { display:none; }
+#wiz .steps { color:var(--muted); font-size:.9em; margin:0 0 6px; }
+#wiz h2 { font-size:1.3em; margin:0 0 10px; }
+#wiz .nav { display:flex; justify-content:space-between; gap:8px; margin-top:20px; }
+#wiz ol { padding-left:1.3em; }
+.sound-row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
 h2 { font-size:1.05em; margin:0 0 8px; }
 .sub { color:var(--muted); margin:0 0 20px; }
 section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin:0 0 14px; }
@@ -67,6 +73,26 @@ progress { width:100%; height:18px; }
 </head>
 <body>
 <main>
+<section id="wiz" hidden>
+<p class="steps" id="wiz-step"></p>
+<div id="wiz-card">
+<h2>Put the sounds on the card</h2>
+<p>This puts all sounds and modules on the microSD card of the unit. Stop playback on the unit, then select <b>Start</b>.</p>
+<div class="row"><button id="wiz-start" class="primary">Start</button></div>
+<div id="wiz-card-out"></div>
+</div>
+<div id="wiz-sounds" hidden>
+<h2>Choose a sound for each pack</h2>
+<p>The sound you choose is the sound of Track 8. A pack is a set of projects and samples; <b>Shift + Projects</b> on the unit shows them.</p>
+<div id="wiz-list"></div>
+</div>
+<div id="wiz-done" hidden>
+<h2>Done</h2>
+<ol><li>Turn the unit off and on.</li><li>Select <b>Track 8</b> and play the pads.</li></ol>
+<p class="sub">To change a sound later, open this setup again, or use the <a href="loader.html">loader</a>.</p>
+</div>
+<div class="nav"><button id="wiz-back">Back</button><button id="wiz-next" class="primary" disabled>Next</button></div>
+</section>
 <h1>Arrhythmia: loader</h1>
 <p class="sub">Manage the engines and modules on the unit's microSD card over USB. To update the firmware, use the <a href="index.html">installer page</a>.</p>
 
@@ -118,10 +144,10 @@ progress { width:100%; height:18px; }
 
 <section>
 <h2>Log</h2>
-<div id="dock"><div id="dock-unit"></div><progress id="bar" max="1" value="0"></progress><div id="status"></div><button id="reconcile" style="display:none">Check status</button></div>
 <div id="log" class="mono"></div>
 </section>
 </main>
+<div id="dock"><div id="dock-unit"></div><progress id="bar" max="1" value="0"></progress><div id="status"></div><button id="reconcile" style="display:none">Check status</button></div>
 
 <script>
 /* MLCORE BEGIN */
@@ -1115,6 +1141,7 @@ return {enc,engineName,sha256,catalogue,checkAsset,version,versionText,checkEngi
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
+const setupMode = new URLSearchParams(location.search).has('setup');   // the step-by-step setup (wizard)
 let access = null, session = null, supported = false, running = false, entries = null, connecting = false, connectedBefore = false;
 const ctx = { pending: null };        // a request with an unknown outcome: kept across reconnects until checked
 const pubCache = new Map();
@@ -1160,8 +1187,8 @@ function officialPending() {
 }
 let sendingWhat='';   // the file in transfer, for the progress line
 async function putAll() {
- const jobs=officialPending(); if(!jobs.length) return;
- if(!window.confirm(`Put ${jobs.map(([f,i])=>`${f} ${i.entry.version}`).join(', ')} on the card?`)) return;
+ const jobs=officialPending(); if(!jobs.length) return true;
+ if(!setupMode && !window.confirm(`Put ${jobs.map(([f,i])=>`${f} ${i.entry.version}`).join(', ')} on the card?`)) return false;
  let done=0;
  for(const [file,item] of jobs) {
   status(`Engine ${done+1} of ${jobs.length}: ${file}`);sendingWhat=`${file} (${done+1} of ${jobs.length})`;
@@ -1169,11 +1196,12 @@ async function putAll() {
   sendingWhat='';
   if(!result.ok) {
    log(`Stopped at ${file}. ${done} of ${jobs.length} engines written and verified; they stay on the card.`,'warn');
-   snapshot=null;showEngines();refreshLoader();return;
+   snapshot=null;showEngines();refreshLoader();return false;
   }
   done++;
  }
  await scan();status(`${done} engine${done===1?'':'s'} written and verified. Choose an engine for each pack.`,'ok');
+ return true;
 }
 function cardMatches(item,row) {
  return !!item && !!row && !item.error && row.compatible===1 && row.size===item.entry.size && row.kind===item.cardKind && row.crc===item.cardCrc;
@@ -1380,7 +1408,7 @@ async function scan() {
   $('packs').replaceChildren();refreshLoader();return;
  }
  snapshot=result.value; ctx.needsScan=false;
- showPacks();showInstrumentChoices();showEngines();status('Card scanned. Choose an engine or pack.','ok');refreshLoader();
+ showPacks();showInstrumentChoices();showEngines();status('Card scanned. Choose an engine or pack.','ok');refresh();
 }
 $('scan').onclick=scan;
 $('put-all').onclick=putAll;
@@ -1399,6 +1427,7 @@ $('set-engine').onclick=async()=>{
 function refresh() {
   const linked = !!(session && session.link && !session.link.err && supported) && !running && !connecting;
   const ready = linked && !ctx.pending && !ctx.needsScan;
+  if (setupMode) wizRefresh();
   const open = !!(session && session.link && !session.link.err);
   const chip=(k,v,c)=>{const d=el('div','','chip '+c);d.append(el('small',k),el('b',v));return d;};
   $('dock-unit').replaceChildren(
@@ -1455,7 +1484,7 @@ async function openSelected() {
   catch (e) { $('unit').innerHTML = ''; line($('unit'), e.message, 'bad'); log(e.message, 'bad'); return false; }
 }
 
-$('connect').onclick = async () => {
+async function connect() {
   if (running || connecting || session) return;
   if (!navigator.requestMIDIAccess) { log('This browser has no Web MIDI. Use Chrome (Edge is untested).', 'bad'); return; }
   connecting = true; refresh();
@@ -1478,7 +1507,8 @@ $('connect').onclick = async () => {
     } else await check();
   }
   connectedBefore = true; connecting = false; refresh();
-};
+}
+$('connect').onclick = connect;
 $('disconnect').onclick = async () => {
   if (running || connecting || !session) return;
   connecting = true; refresh();
@@ -1631,7 +1661,7 @@ const drop=$('drop');
 drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over');});
 drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
 drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');takeFile(e.dataTransfer.files[0]);});
-$('write').onclick=async()=>{
+async function writeModules() {
  const result=await act('Plan module changes',async c=>{
   // Fetch and validate every staged asset before starting any card job.
   const desired=[];
@@ -1645,14 +1675,96 @@ $('write').onclick=async()=>{
   const text=jobs.map(j=>`${j.op==='delete'?'Delete':'Write'} ${j.name}.mod${j.blob?` (${j.blob.length} bytes, CRC ${ML.hex8(ML.crc32(j.blob))})`:''}`).join('\n');
   $('module-plan').textContent=text || 'The staged files are already on the card.';
   if(!jobs.length) {status('No module changes needed.','ok');return;}
-  if(!window.confirm(text+'\n\nWrite these changes to the card? Deletions cannot be undone.')) {status('Module changes cancelled.','warn');return;}
+  if(!setupMode && !window.confirm(text+'\n\nWrite these changes to the card? Deletions cannot be undone.')) {status('Module changes cancelled.','warn');return;}
   const checked=await ML.recheckModulePlan(c,prepared,desired,resetModules);
   await ML.executeModulePlan(c,checked); resetModules=false;
   status('Module changes written and verified.','ok');
  });
  if(!result.ok) $('module-plan').textContent=result.error?.message || 'Nothing written.';
-};
+ return result;
+}
+$('write').onclick=writeModules;
 showModules();
+
+// ---- setup (wizard): steps 3 to 5; steps 1 and 2 are on the installer page (index.html?setup)
+let wizStep=3, wizCardDone=false;
+function wizRefresh() {
+ if(!setupMode) return;
+ $('wiz-next').disabled = running || connecting || (wizStep===3 && !wizCardDone);
+ $('wiz-start').disabled = running || connecting;
+ $('wiz-back').disabled = running || connecting;
+}
+function wizShow() {
+ $('wiz-step').textContent=`Step ${wizStep} of 5`;
+ $('wiz-card').hidden=wizStep!==3; $('wiz-sounds').hidden=wizStep!==4; $('wiz-done').hidden=wizStep!==5;
+ $('wiz-next').hidden=wizStep===5; $('wiz-next').textContent=wizStep===4?'Save and continue':'Next';
+ wizRefresh();
+}
+async function wizCard() {
+ const out=$('wiz-card-out'); out.replaceChildren(); wizCardDone=false; wizRefresh();
+ const stop=t=>{line(out,t,'bad');wizRefresh();};
+ if(!session) await connect(); else if(!supported) await check();
+ if(!session) return stop('MIDI access is not allowed. Allow MIDI for this page, then select Start again.');
+ if(!supported) return stop('The unit is not ready. Close other music apps, connect the USB cable, then select Start again.');
+ if(ctx.pending) return stop('The last card job has an unknown result. Select Check status below, then Start again.');
+ if(!snapshot || snapshot.flags) return stop('The card cannot be read. Turn the unit off and on, then select Start again.');
+ if(![...engineFiles.values()].some(officialEngine)) return stop('The list of sounds did not download. Examine the internet connection, then select Start again.');
+ if(!(await putAll()) || officialPending().length) return stop('The sounds are not all on the card. Select Start again.');
+ line(out,'Sounds: on the card.','ok');
+ const m=await writeModules();
+ if(!m.ok) return stop('The modules are not on the card. Select Start again.');
+ line(out,'Modules: on the card.','ok');
+ wizCardDone=true; status('The card is ready.','ok'); wizRefresh();
+}
+function wizSounds() {
+ const box=$('wiz-list'); box.replaceChildren();
+ const rows=snapshot ? snapshot.rows : [];
+ const files=rows.filter(r=>r.type===2).map(r=>r.file.toLowerCase()).filter(f=>availableEngine(f) && reviewedOnCard(f));
+ const label=f=>engineFiles.get(f)?.entry?.name || f.replace(/\.dse$/,'');
+ const list=[];
+ const d=rows.find(r=>r.type===3);
+ if(d) list.push([d,'Factory pack','Also plays in packs without their own choice.']);
+ for(const r of rows.filter(r=>r.type===1 && r.pad).sort((a,b)=>a.pad-b.pad)) list.push([r,`Pack ${r.pad}${r.name?`: ${r.name}`:''}`,'']);
+ if(!rows.some(r=>r.type===1)) line(box,'No packs on the card. Add packs with Novation Components. The factory pack works without them.','warn');
+ for(const [r,name,note] of list) {
+  const row=el('div','','sound-row'), t=el('div'), sel=el('select');
+  t.appendChild(el('strong',name)); if(note) t.appendChild(el('div',note,'state'));
+  const cur=r.effective===2 && r.effectiveName ? r.effectiveName.toLowerCase()+'.dse' : 'samples';
+  const opts=[['samples','Samples'],...files.map(f=>[f,label(f)])];
+  if(!opts.some(([v])=>v===cur)) opts.push([cur,`${label(cur)} (other)`]);
+  for(const [v,txt] of opts) { const o=el('option',txt); o.value=v; sel.appendChild(o); }
+  sel.value=cur; sel.dataset.was=cur; sel.dataset.selector=String(r.selector); sel.dataset.type=String(r.type);
+  if(!LL.writable(r,snapshot)) { sel.disabled=true; t.appendChild(el('div','Cannot be changed here.','warn')); }
+  row.append(t,sel); box.appendChild(row);
+ }
+}
+async function wizSave() {
+ for(const sel of document.querySelectorAll('#wiz-list select')) {
+  if(sel.disabled || sel.value===sel.dataset.was) continue;
+  const r=snapshot?.rows.find(x=>x.type===+sel.dataset.type && x.selector===+sel.dataset.selector);
+  const name=sel.value==='samples' ? null : LL.engineName(sel.value);
+  const res=r ? await act('Save pack instrument',c=>LL.pointer(c,r,name,snapshot)) : {ok:false};
+  if(res.ok) await scan();
+  if(!res.ok || !snapshot) { snapshot=null; refreshLoader(); status('Not saved. Select Back, then Start again.','bad'); return false; }
+  sel.dataset.was=sel.value;
+ }
+ status('Choices saved.','ok'); return true;
+}
+if(setupMode) {
+ document.body.classList.add('setup'); $('wiz').hidden=false; document.title='Arrhythmia: setup';
+ $('wiz-start').onclick=wizCard;
+ $('wiz-next').onclick=async()=>{
+  if(wizStep===3) { wizStep=4; wizSounds(); }
+  else if(wizStep===4) { if(!(await wizSave())) return; wizStep=5; }
+  wizShow();
+ };
+ $('wiz-back').onclick=()=>{
+  if(wizStep===3) { location.href='index.html?setup'; return; }
+  wizStep--; if(wizStep===4) wizSounds(); wizShow();
+ };
+ wizShow();
+ navigator.permissions?.query({name:'midi',sysex:true}).then(p=>{ if(p.state==='granted') connect(); }).catch(()=>{});
+}
 $('reconcile').onclick = async () => { await actions.reconcile(); snapshot = null; refreshLoader(); };
 window.addEventListener('beforeunload', e => { if (running) { e.preventDefault(); e.returnValue = ''; } });
 showPacks();
