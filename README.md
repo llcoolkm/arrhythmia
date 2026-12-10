@@ -39,6 +39,9 @@ Arrhythmia is not affiliated with Novation or Focusrite. Novation and Focusrite 
   module, refer to [developers](docs/user/developers.md).
 * **Loader.** A web page that puts engines and modules on the microSD card over USB
   ([loader](https://llcoolkm.github.io/arrhythmia/web/loader.html)).
+* **MIDI export.** A web page that turns a project into a ZIP file for a DAW: a multitrack MIDI file, one track per
+  unit track, the samples that the project plays and a note map for Drum Racks
+  ([export page](https://llcoolkm.github.io/arrhythmia/web/export.html), [guide](docs/user/midi-export.md)).
 
 ## Quick how-to
 

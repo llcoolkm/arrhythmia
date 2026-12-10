@@ -104,7 +104,7 @@ FM_MATCH = (0x287F, 39, "a5016d4eeffa0aaa5addf573fbf558cc518609f3698203d36aca112
 # modules/stars.c is the one published example module (master, 2026-10-19); the other examples stay private.
 PUBLIC_DOCS = ("CONTRIBUTING-engines.md", "docs/README.md", "docs/user/README.md", "docs/user/quickstart.md", "docs/user/install.md",
                "docs/user/synth.md", "docs/user/engines.md", "docs/user/engines-dev.md", "docs/user/euclid.md", "changelog.md",
-               "docs/user/scales.md", "docs/user/developers.md", "docs/user/modules.md", "docs/user/principles.md", "docs/led-map.md", "docs/led-map.json",
+               "docs/user/scales.md", "docs/user/developers.md", "docs/user/midi-export.md", "docs/user/modules.md", "docs/user/principles.md", "docs/led-map.md", "docs/led-map.json",
                "docs/img/led-map-verify.jpg", "docs/img/arrhythmia-logo.png", "docs/input-map.json", "docs/user/img/synth-page.png",
                "docs/user/img/scales-note-view.png", "docs/user/img/synth-sample-view.png",
                "docs/user/img/synth-macros.png",
@@ -138,7 +138,8 @@ PUBLIC_TESTS = ("tests/fixtures/two-builds.json", "tests/test_web_installer.py",
                 "tests/test_lowercase_host.py", "tests/test_engine_semver.py", "tests/test_engine_export.py",
                 "tests/test_web_loader.py", "tests/test_web_loader.mjs", "tests/test_web_loader_browser.mjs", "tests/test_web_loader_modules.mjs",
                 "tests/test_web_loader_card_only.mjs", "tests/test_web_loader_catalogue_race.mjs", "tests/test_web_loader_chunked.mjs",
-                "tests/fixtures/fm3-small.dse")
+                "tests/fixtures/fm3-small.dse",
+                "tests/test_midiexport.py", "tests/test_web_export.py", "tests/test_web_export.mjs", "tests/test_unitread.py")
 PUBLIC_DSP_SEQUENCE_TOOLS = ("tools/dsp/abi3/seqcheck.py", "tools/dsp/abi3/sequence_warning.py")
 # DSP emulator harness, patches and runners (GPL-3.0 directory): the owner ordered the emulator harness published on
 # 2026-11-13, superseding the 2026-10-19 keep-private decision for these files only; the rest of tools/dsp/ stays
@@ -152,7 +153,8 @@ PUBLIC_TOOLS = PUBLIC_DSP_SEQUENCE_TOOLS + PUBLIC_DSP_EMULATOR + ("tools/engine_
                 "tools/crpatch.py", "tools/crbc.py", "tools/engine_file.py", "tools/rel030_release.py", "tools/dspload.py", "tools/dspmeter.py", "tools/dspmeter/CMakeLists.txt",
                 "tools/dspmeter/dspasm.cpp", "tools/dspmeter/NOTICE.md", "tools/export_public.py", "tools/farblob.py", "tools/flash.py", "tools/inputlog.py",
                 "tools/ledmap.py", "tools/ledscan.py", "tools/levelmeter.py", "tools/levelview.py", "tools/module.py",
-                "tools/norbackup.py", "tools/patch.py", "tools/syx.py", "tools/voicestack.py", "tools/wavio.py")
+                "tools/norbackup.py", "tools/patch.py", "tools/syx.py", "tools/voicestack.py", "tools/wavio.py",
+                "tools/crsong.py", "tools/midiexport.py", "tools/smf.py", "tools/unitread.py")
 PUBLIC_SRC = ("patches/src/arp.c", "patches/src/arp.h", "patches/src/pwrite.c",
               "patches/src/carddsp.c", "patches/src/enginepack.c", "patches/src/enginepack.h", "patches/src/enginelist.c", "patches/src/crbc.h",
               "patches/src/cardwrite.c", "patches/src/a1_cmd.c", "patches/src/devkit_a2.c", "patches/src/devkit_abi3.c", "patches/src/devkit_o1.c",
@@ -229,7 +231,7 @@ PUBLIC_DSPVOICE207LIVE = ("tools/dspvoice207live/build.py", "tools/dspvoice207li
                          "tests/test_dspvoice207live_source.py")
 PUBLIC_REL030_REBUILD = ("tools/rel030release/README.md", "tools/rel030release/source-manifest.json",
                         "tools/rel030release/test_release.py", "tools/rel030release/update_manifest.py")
-PUBLIC_RELEASE = ("release/devkit-tm-6013.json", "release/v0.1.0.json", "release/v0.1.1.json", "release/v0.2.0.json", "release/v0.2.1.json", "release/v0.2.2.json", "release/v0.3.0.json", "release/v0.3.1.json", "release/v0.3.2.json", "release/v0.3.3.json", "web/index.html", "web/modules.html", "web/bank.html", "web/loader.html", "web/module-assets.json", "web/engines/index.json", ".github/workflows/community-engine-check.yml", ".github/CODEOWNERS")
+PUBLIC_RELEASE = ("release/devkit-tm-6013.json", "release/v0.1.0.json", "release/v0.1.1.json", "release/v0.2.0.json", "release/v0.2.1.json", "release/v0.2.2.json", "release/v0.3.0.json", "release/v0.3.1.json", "release/v0.3.2.json", "release/v0.3.3.json", "web/index.html", "web/modules.html", "web/bank.html", "web/loader.html", "web/module-assets.json", "web/engines/index.json", ".github/workflows/community-engine-check.yml", ".github/CODEOWNERS", "web/export.html")
 ALLOW = (("LICENSE", "RELEASE-NOTES-0.1.0.md", "RELEASE-NOTES-0.1.1.md", "RELEASE-NOTES-0.2.0.md", "RELEASE-NOTES-0.2.1.md",
           "RELEASE-NOTES-0.2.2.md", "RELEASE-NOTES-0.3.0.md", "RELEASE-NOTES-0.3.1.md", "RELEASE-NOTES-0.3.2.md",
           "RELEASE-NOTES-0.3.3.md") + PUBLIC_TOOLS + PUBLIC_SRC + PUBLIC_RELEASE
