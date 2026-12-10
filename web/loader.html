@@ -20,9 +20,10 @@ The published module names and frozen identities form the release/export contrac
         --ok:#5cc27a; --bad:#ff7b72; --warn:#e0b050; --accent:#7aa7ff; }
 * { box-sizing: border-box; }
 body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; }
-main { max-width:760px; margin:0 auto; padding:24px 16px 96px; }
-#status { position:fixed; left:0; right:0; bottom:0; z-index:10; padding:10px max(16px, env(safe-area-inset-left, 0px)); background:var(--card); border-top:1px solid var(--line); text-align:center; }
-#status:empty { display:none; }
+main { max-width:760px; margin:0 auto; padding:24px 16px 120px; }
+#dock { position:fixed; left:0; right:0; bottom:0; z-index:10; display:flex; flex-direction:column; align-items:center; gap:6px; padding:8px max(16px, env(safe-area-inset-left, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)); background:var(--card); border-top:1px solid var(--line); }
+#dock progress { width:min(720px, 100%); height:8px; }
+#status { text-align:center; }
 h1 { font-size:1.4em; margin:0 0 4px; }
 h2 { font-size:1.05em; margin:0 0 8px; }
 .sub { color:var(--muted); margin:0 0 20px; }
@@ -111,10 +112,8 @@ progress { width:100%; height:18px; }
 </section>
 
 <section>
-<h2>Status</h2>
-<progress id="bar" max="1" value="0"></progress>
-<div id="status"></div>
-<div class="row"><button id="reconcile" style="display:none">Check status</button></div>
+<h2>Log</h2>
+<div id="dock"><div id="dock-unit" class="state"></div><progress id="bar" max="1" value="0"></progress><div id="status"></div><button id="reconcile" style="display:none">Check status</button></div>
 <div id="log" class="mono"></div>
 </section>
 </main>
@@ -1154,13 +1153,15 @@ function officialPending() {
  }
  return out;
 }
+let sendingWhat='';   // the file in transfer, for the progress line
 async function putAll() {
  const jobs=officialPending(); if(!jobs.length) return;
  if(!window.confirm(`Put ${jobs.map(([f,i])=>`${f} ${i.entry.version}`).join(', ')} on the card?`)) return;
  let done=0;
  for(const [file,item] of jobs) {
-  status(`Engine ${done+1} of ${jobs.length}: ${file}`);
+  status(`Engine ${done+1} of ${jobs.length}: ${file}`);sendingWhat=`${file} (${done+1} of ${jobs.length})`;
   const result=await act(`Put ${file} on card`,c=>LL.put(c,item.blob,appBuild,{file,entry:item.entry}));
+  sendingWhat='';
   if(!result.ok) {
    log(`Stopped at ${file}. ${done} of ${jobs.length} engines written and verified; they stay on the card.`,'warn');
    snapshot=null;showEngines();refreshLoader();return;
@@ -1393,6 +1394,8 @@ $('set-engine').onclick=async()=>{
 function refresh() {
   const linked = !!(session && session.link && !session.link.err && supported) && !running && !connecting;
   const ready = linked && !ctx.pending && !ctx.needsScan;
+  const open = !!(session && session.link && !session.link.err);
+  $('dock-unit').textContent = !open ? 'Unit: not connected' : `Unit: connected${appBuild ? ` · build ${appBuild}` : ''}${connecting ? ' · connecting' : ''}${snapshot && !snapshot.flags ? ' · card scanned' : ''}${running ? ' · busy: wait' : ''}${!running && ctx.needsScan ? ' · select Scan card' : ''}${ctx.pending ? ' · outcome unknown: select Check status' : ''}`;
   $('reconcile').style.display = ctx.pending ? '' : 'none';
   $('reconcile').disabled = !linked;
   $('connect').disabled = running || connecting || !!session;
@@ -1411,7 +1414,7 @@ function refresh() {
 
 const onEvent = (k, d) => {
   if (k === 'scan') status(`Scanning the card · ${d.count} entries found…`);
-  else if (k === 'progress') { $('bar').value = d.done / d.size; status(`Sending ${d.done} / ${d.size} bytes`); }
+  else if (k === 'progress') { $('bar').value = d.done / d.size; status(`${sendingWhat || 'Sending'}: ${d.done} / ${d.size} bytes`); }
   else if (k === 'commit') status('Writing the file to the card. The unit checks it and reads it back...');
   else if (k === 'slow') status(`${d.what}: still waiting. If the sequencer plays, stop playback: the job continues then.`, 'warn');
   else if (k === 'other') log(`(other message: ${d.msg})`);
