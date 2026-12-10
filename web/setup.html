@@ -31,6 +31,11 @@ select { padding:6px; max-width:100%; background:var(--bg); color:var(--fg); bor
 .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0; }
 a.button { padding:8px 16px; border-radius:6px; border:1px solid var(--accent); color:var(--accent); text-decoration:none; }
 .num { display:inline-flex; width:1.6em; justify-content:center; color:var(--muted); font-weight:600; }
+.items { max-width:420px; }
+.items h3 { font-size:1em; margin:6px 0 0; } .items p { margin:0 0 4px; }
+.items ul { list-style:none; padding:0; margin:0; }
+.items li { display:flex; justify-content:space-between; gap:8px; padding:3px 0; border-bottom:1px solid var(--line); }
+.items li span { color:var(--muted); text-align:right; } .items li span.ok { color:var(--ok); } .items li span.warn { color:var(--warn); } .items li span.bad { color:var(--bad); } .items li span.busy { color:var(--accent); }
 .nav { display:flex; justify-content:space-between; gap:8px; margin-top:22px; }
 .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
 #prompt { display:none; border:2px solid var(--warn); border-radius:8px; padding:14px; margin:10px 0; font-size:1.15em; font-weight:600; }
@@ -79,18 +84,26 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 </div>
 
 <div data-step="4" hidden>
-<h2>Put the engines and modules on the card</h2>
-<p>This puts all engines and modules on the microSD card of the unit. Your own files stay on the card. Select <b>Start</b>.</p>
-<div class="row"><button id="card" class="primary">Start</button></div>
+<h2>Load the engines</h2>
+<p>An engine is an instrument for Track 8. The unit plays engines from its microSD card. This step loads them onto the card over the USB cable.</p>
+<div class="items"><ul id="items-engines"></ul></div>
+<div class="row"><button id="load-engines" class="primary">Load the engines</button><button id="skip-engines">Skip</button></div>
 </div>
 
 <div data-step="5" hidden>
+<h2>Load the modules</h2>
+<p>A module is a small program that uses the pads: visualizers, a paint program, a drum sequencer and games. This step loads them onto the microSD card over the USB cable. Files that you added yourself stay on the card.</p>
+<div class="items"><ul id="items-modules"></ul></div>
+<div class="row"><button id="load-modules" class="primary">Load the modules</button><button id="skip-modules">Skip</button></div>
+</div>
+
+<div data-step="6" hidden>
 <h2>Choose an engine for each pack</h2>
 <p>The engine you choose plays on Track 8. <b>Samples</b> keeps the samples of the pack. A pack is a set of projects and samples; <b>Shift + Projects</b> on the unit shows them.</p>
 <div id="sounds"></div>
 </div>
 
-<div data-step="6" hidden>
+<div data-step="7" hidden>
 <h2>Done</h2>
 <ol><li>Turn the unit off and on.</li><li>Select <b>Track 8</b> and play the pads.</li></ol>
 <p class="sub">To change an engine later, open this setup again.</p>
@@ -114,32 +127,34 @@ const el = (tag, text, cls) => { const e = document.createElement(tag); if (text
 const log = s => { $('log').textContent += s + '\n'; };
 let CR, ML, LL, CRE3USB, release, fwLabel, version = '';
 const S = { step: 1, busy: false, access: null, crs: null, mls: null, actions: null, ctx: { pending: null },
-            app: null, bootOk: false, fwDone: false, payload: null, catalogue: new Map(), snapshot: null, cardDone: false };
+            app: null, bootOk: false, fwDone: false, payload: null, catalogue: new Map(), snapshot: null, enginesDone: false, modulesDone: false };
 let nonce = crypto.getRandomValues(new Uint16Array(1))[0] & 0x3FFF;
 
 function status(s, cls) { $('status').textContent = s; $('status').className = cls || ''; }
 function note(s, cls) { $('note').replaceChildren(); if (s) $('note').appendChild(el('p', s, cls || '')); }
 function draw() {
   for (const d of document.querySelectorAll('[data-step]')) d.hidden = +d.dataset.step !== S.step;
-  $('stepno').textContent = `Step ${S.step} of 6`;
+  $('stepno').textContent = `Step ${S.step} of 7`;
+  if (S.step === 4 || S.step === 5) listItems();
   for (const v of document.querySelectorAll('.ver')) v.textContent = version;
   const current = S.bootOk && S.app === fwLabel;
   $('connect').disabled = S.busy;
   $('install').disabled = S.busy || !S.payload || S.fwDone;
   $('install').textContent = S.fwDone ? 'Installed' : 'Install';
   $('stock').disabled = S.busy; $('pick').disabled = S.busy;
-  $('card').disabled = S.busy;
+  for (const b of ['load-engines', 'skip-engines', 'load-modules', 'skip-modules']) $(b).disabled = S.busy;
+  $('load-engines').textContent = S.enginesDone ? 'Load again' : 'Load the engines'; $('load-modules').textContent = S.modulesDone ? 'Load again' : 'Load the modules';
   $('back').disabled = S.busy || S.step === 1; $('skip').disabled = S.busy;
-  $('next').hidden = S.step === 6;
-  $('next').textContent = S.step === 5 ? 'Save and continue' : 'Next';
-  $('next').disabled = S.busy || (S.step === 1 && !S.payload) || (S.step === 2 && !S.bootOk) || (S.step === 3 && !S.fwDone) || (S.step === 4 && !S.cardDone);
+  $('next').hidden = S.step === 7 || S.step === 4 && !S.enginesDone || S.step === 5 && !S.modulesDone;
+  $('next').textContent = S.step === 6 ? 'Save and continue' : 'Next';
+  $('next').disabled = S.busy || (S.step === 1 && !S.payload) || (S.step === 2 && !S.bootOk) || (S.step === 3 && !S.fwDone);
   const open = !!((S.crs && S.crs.link && !S.crs.link.err) || (S.mls && S.mls.link && !S.mls.link.err));
   const chip = (k, v, c) => { const d = el('div', '', 'chip ' + c); d.append(el('small', k), el('b', v)); return d; };
   $('chips').replaceChildren(
     chip('Unit', open ? 'Connected' : 'Not connected', open ? 'ok' : 'bad'),
     chip('Firmware', S.app == null ? '-' : current || S.fwDone ? `Arrhythmia ${version}` : S.app === CR?.STOCK_LABEL ? 'Novation' : `Build ${S.app}`,
          S.app == null ? '' : current || S.fwDone ? 'ok' : 'warn'),
-    chip('Card', S.cardDone ? 'Ready' : '-', S.cardDone ? 'ok' : ''),
+    chip('Card', S.snapshot ? 'Read' : '-', S.snapshot ? 'ok' : ''),
     chip('Job', S.busy ? 'Busy: wait' : S.ctx.pending ? 'Unknown result' : 'Idle', S.busy ? 'busy' : S.ctx.pending ? 'warn' : ''));
 }
 function busy(on) { S.busy = on; if (on) $('bar').value = 0; draw(); }
@@ -282,32 +297,68 @@ async function catalogue(build) {
     S.catalogue.set(entry.file, { entry, blob, asset: await LL.checkAsset(blob, entry, build, cardOnly) });
   }
 }
-async function setupCard() {
-  if (S.busy) return;
-  S.cardDone = false; note(''); draw();
-  const stop = t => { note(t, 'bad'); draw(); };
+// The lists of what steps 4 and 5 load, with a state for each file.
+const itemState = new Map();
+const moduleLabel = f => { const n = ML.nameOf(f).slice(2); return n.charAt(0).toUpperCase() + n.slice(1); };
+function item(kind, file, label, state, cls) { itemState.set(`${kind}:${file}`, { kind, file, label, state, cls: cls || '' }); drawItems(); }
+function drawItems() {
+  for (const kind of ['engines', 'modules']) {
+    const ul = $(`items-${kind}`); ul.replaceChildren();
+    for (const it of itemState.values()) if (it.kind === kind) { const li = el('li'); li.append(el('b', it.label), el('span', it.state, it.cls)); ul.appendChild(li); }
+  }
+}
+let listed = false;
+async function listItems() {
+  if (listed) return; listed = true;
+  try {
+    const res = await fetch('engines/index.json', { cache: 'no-cache' });
+    for (const e of LL.catalogue(await res.json()).filter(e => e.status === 'official')) item('engines', e.file, e.name, '');
+  } catch (e) { log(`engine list: ${e.message}`); }
+  for (const a of ML.MODULE_ASSETS) item('modules', a.file, moduleLabel(a.file), '');
+}
+// Opens the card session, checks the unit, gets the engine catalogue and reads the card. Returns the actions, or null.
+async function cardReady(again) {
+  const stop = t => { note(t, 'bad'); draw(); return null; };
   let actions;
-  try { actions = await cardSession(); } catch (e) { return stop('MIDI is not allowed. Allow MIDI for this page, then select Start again.'); }
-  if (S.ctx.pending) { const r = await actions.reconcile(); if (!r.ok || S.ctx.pending) return stop('The last card job has an unknown result. Turn the unit off and on, then select Start again.'); }
+  try { actions = await cardSession(); } catch (e) { return stop(`MIDI is not allowed. Allow MIDI for this page. ${again}`); }
+  if (S.ctx.pending) { const r = await actions.reconcile(); if (!r.ok || S.ctx.pending) return stop(`The last card job has an unknown result. Turn the unit off and on. ${again}`); }
   const u = await actions.act('Check unit', c => ML.checkUnit(c));
-  if (!u.ok) return stop('No unit found. Examine the USB cable, then select Start again.');
+  if (!u.ok) return stop(`No unit found. Examine the USB cable. ${again}`);
   if (!u.value.ok) return stop(u.value.text);
-  const build = S.build = u.value.v.app.build;
-  try { await catalogue(build); } catch (e) { return stop(`Cannot download ${e.message}. Examine the internet connection, then select Start again.`); }
-  let snap = await scan(actions);
-  if (!snap || snap.flags) return stop('The card cannot be read. Turn the unit off and on, then select Start again.');
+  S.build = u.value.v.app.build;
+  try { await catalogue(S.build); } catch (e) { return stop(`Cannot download ${e.message}. Examine the internet connection. ${again}`); }
+  const snap = await scan(actions);
+  if (!snap || snap.flags) return stop(`The card cannot be read. Turn the unit off and on. ${again}`);
+  return actions;
+}
+async function loadEngines() {
+  if (S.busy) return;
+  const again = 'Then select Load the engines again.';
+  S.enginesDone = false; note(''); draw();
+  const actions = await cardReady(again); if (!actions) return;
+  const stop = t => { note(t, 'bad'); draw(); };
   const files = [...S.catalogue.keys()]; let n = 0;
   for (const file of files) {
-    const it = S.catalogue.get(file), row = snap.rows.find(r => r.type === 2 && r.file.toLowerCase() === file);
+    const it = S.catalogue.get(file), row = S.snapshot.rows.find(r => r.type === 2 && r.file.toLowerCase() === file);
     n++;
-    if (LL.engineState(row, it.asset).action === 'Remove from card') { log(`${file}: on the card`); continue; }
+    if (LL.engineState(row, it.asset).action === 'Remove from card') { item('engines', file, it.entry.name, 'already on the card', 'ok'); continue; }
+    item('engines', file, it.entry.name, 'loading...', 'busy');
     S.sending = `${it.entry.name} (${n} of ${files.length})`;
-    const r = await actions.act(`Put ${file} on the card`, c => LL.put(c, it.blob, build, { file, entry: it.entry }));
+    const r = await actions.act(`Load ${it.entry.name}`, c => LL.put(c, it.blob, S.build, { file, entry: it.entry }));
     S.sending = '';
-    if (!r.ok) return stop(`${it.entry.name} is not on the card. Select Start again.`);
+    if (!r.ok) { item('engines', file, it.entry.name, 'not loaded', 'bad'); return stop(`${it.entry.name} did not load. ${again}`); }
+    item('engines', file, it.entry.name, 'loaded', 'ok');
   }
-  note('Engines: on the card.', 'ok');
-  const desired = [];
+  if (!(await scan(actions))) return stop(`The card cannot be read. ${again}`);
+  S.enginesDone = true; status('The engines are on the card.', 'ok'); note('Done. Select Next.', 'ok'); draw();
+}
+async function loadModules() {
+  if (S.busy) return;
+  const again = 'Then select Load the modules again.';
+  S.modulesDone = false; note(''); draw();
+  const actions = await cardReady(again); if (!actions) return;
+  const stop = t => { note(t, 'bad'); draw(); };
+  let want = [];
   try {
     for (const a of ML.MODULE_ASSETS) {
       const name = ML.nameOf(a.file), f = ML.PUBLISHED.find(p => ML.nameOf(p) === name);
@@ -315,24 +366,53 @@ async function setupCard() {
       if (!r.ok) throw new Error(`modules/${f} (HTTP ${r.status})`);
       const blob = new Uint8Array(await r.arrayBuffer());
       if (blob.length !== a.size || ML.crc32(blob) !== a.crc) throw new Error(`${a.file}: wrong file`);
-      desired.push({ name: String(+a.file.slice(0, 2)).padStart(2, '0') + name.slice(2), blob });
+      want.push({ name: String(+a.file.slice(0, 2)).padStart(2, '0') + name.slice(2), blob, file: a.file });
     }
-  } catch (e) { return stop(`Cannot download ${e.message}. Select Start again.`); }
-  const m = await actions.act('Put the modules on the card', async c => {
-    const prepared = await ML.prepareModulePlan(c, desired, false);
-    const jobs = await ML.recheckModulePlan(c, prepared, desired, false);
-    await ML.executeModulePlan(c, jobs);
+  } catch (e) { return stop(`Cannot download ${e.message}. ${again}`); }
+  // A module whose card file is not a published version stays (it can be the user's own file); the others load.
+  const m = await actions.act('Load the modules', async c => {
+    let jobs = null;
+    for (let tries = 0; tries <= ML.MODULE_ASSETS.length && !jobs; tries++) {
+      try { const prepared = await ML.prepareModulePlan(c, want, false); jobs = await ML.recheckModulePlan(c, prepared, want, false); }
+      catch (e) {
+        const name = (/Conflict: (\S+?)\.mod differs/.exec(e.message) || [])[1], pad = +((/Conflict on pad (\d+)/.exec(e.message) || [])[1] || 0);
+        const hit = want.find(d => (name && d.name.toLowerCase() === name.toLowerCase()) || (pad && +d.name.slice(0, 2) === pad));
+        if (e.kind !== 'conflict' || !hit) throw e;
+        want = want.filter(d => d !== hit); log(e.message);
+        item('modules', hit.file, moduleLabel(hit.file), 'kept: another version is on the card', 'warn');
+      }
+    }
+    if (!jobs) throw new ML.CardError('conflict', 'The module plan did not settle.');
+    const writes = new Set(jobs.filter(j => j.op === 'write').map(j => j.name.toLowerCase()));
+    for (const d of want) if (!writes.has(d.name.toLowerCase())) item('modules', d.file, moduleLabel(d.file), 'already on the card', 'ok');
+    for (const j of jobs) {
+      const d = want.find(x => x.name.toLowerCase() === j.name.toLowerCase());
+      if (d) item('modules', d.file, moduleLabel(d.file), 'loading...', 'busy');
+      await ML.executeModulePlan(c, [j]);
+      if (d) item('modules', d.file, moduleLabel(d.file), 'loaded', 'ok'); else log(`removed an old copy: ${j.name}`);
+    }
     return jobs.length;
   });
-  if (!m.ok) return stop(`The modules are not on the card${m.error ? `: ${m.error.message}` : ''}. Select Start again.`);
-  $('note').appendChild(el('p', 'Modules: on the card.', 'ok'));
-  snap = await scan(actions);
-  if (!snap) return stop('The card cannot be read. Select Start again.');
-  S.cardDone = true; status('The card is ready.', 'ok'); $('note').appendChild(el('p', 'Select Next.', 'ok')); draw();
+  if (!m.ok) return stop(`The modules did not load${m.error ? ` (${m.error.message})` : ''}. ${again}`);
+  if (!(await scan(actions))) return stop(`The card cannot be read. ${again}`);
+  const kept = [...itemState.values()].filter(i => i.kind === 'modules' && i.cls === 'warn').map(i => i.label);
+  S.modulesDone = true; status('The modules are on the card.', 'ok');
+  note(kept.length ? `Done. ${kept.join(', ')}: another version is on the card, so it stays. To replace it, use the loader. Select Next.` : 'Done. Select Next.', kept.length ? 'warn' : 'ok');
+  draw();
 }
-$('card').onclick = setupCard;
+$('load-engines').onclick = loadEngines;
+$('load-modules').onclick = loadModules;
+$('skip-engines').onclick = () => { if (!S.busy) { S.step = 5; note(''); draw(); } };
+$('skip-modules').onclick = () => goSounds();
+// Step 6 needs the card read; when steps 4 and 5 were skipped, it reads it here.
+async function goSounds() {
+  if (S.busy) return;
+  note('');
+  if (!S.snapshot) { busy(true); const ok = await cardReady('Then select Skip again.'); busy(false); if (!ok) return; }
+  S.step = 6; sounds(); draw();
+}
 
-// ---- step 4: a sound for each pack
+// ---- step 6: an engine for each pack
 function engineOk(file) {
   // as the loader (availableEngine): a catalogue engine on the card, readable, in the format of the unit's build
   const row = S.snapshot?.rows.find(r => r.type === 2 && r.file.toLowerCase() === file);
@@ -348,6 +428,7 @@ function sounds() {
   const d = rows.find(r => r.type === 3);
   if (d) list.push([d, 'Factory pack', 'Also plays in packs without their own choice.']);
   for (const r of rows.filter(r => r.type === 1 && r.pad).sort((a, b) => a.pad - b.pad)) list.push([r, `Pack ${r.pad}${r.name ? `: ${r.name}` : ''}`, '']);
+  if (!files.length) box.appendChild(el('p', 'No engines on the card. To load them, select Back twice.', 'warn'));
   if (!rows.some(r => r.type === 1)) box.appendChild(el('p', 'No packs on the card. Add packs with Novation Components. The factory pack works without them.', 'warn'));
   for (const [r, name, sub] of list) {
     const row = el('div', '', 'sound-row'), t = el('div'), sel = el('select');
@@ -369,29 +450,30 @@ async function saveSounds() {
     const name = sel.value === 'samples' ? null : LL.engineName(sel.value);
     const res = r ? await actions.act('Save the engine choice', c => LL.pointer(c, r, name, S.snapshot)) : { ok: false };
     const snap = res.ok ? await scan(actions) : null;
-    if (!snap) { note('Not saved. Select Back, then Start again.', 'bad'); return false; }
+    if (!snap) { note('Not saved. Select Back, then Load onto the card again.', 'bad'); return false; }
     sel.dataset.was = sel.value;
   }
   status('Engine choices saved.', 'ok'); return true;
 }
 
-// ---- navigation: 1 file, 2 connect, 3 install, 4 card, 5 sounds, 6 done
+// ---- navigation: 1 file, 2 connect, 3 install, 4 engines, 5 modules, 6 engine per pack, 7 done
 const current = () => S.bootOk && S.app === fwLabel;
 $('skip').onclick = () => { if (S.busy) return; S.step = 2; note(''); draw(); };
 $('next').onclick = async () => {
   if (S.busy) return;
+  if (S.step === 5) return goSounds();
   if (S.step === 1) S.step = 2;
   else if (S.step === 2) { if (current()) S.step = 4; else if (S.payload) S.step = 3; else { S.step = 1; note(`The unit needs Arrhythmia ${version}. Download and select the Novation firmware file.`, 'warn'); draw(); return; } }
   else if (S.step === 3) S.step = 4;
-  else if (S.step === 4) { S.step = 5; sounds(); }
-  else if (S.step === 5) { busy(true); const ok = await saveSounds(); busy(false); if (!ok) return; S.step = 6; }
-  if (S.step !== 5) note('');
+  else if (S.step === 4) S.step = 5;
+  else if (S.step === 6) { busy(true); const ok = await saveSounds(); busy(false); if (!ok) return; S.step = 7; }
+  note('');
   draw();
 };
 $('back').onclick = () => {
   if (S.busy || S.step === 1) return;
   S.step = S.step === 4 && !S.fwDone ? 2 : S.step - 1;
-  if (S.step === 5) sounds(); else note('');
+  if (S.step === 6) sounds(); else note('');
   draw();
 };
 window.addEventListener('beforeunload', e => { if (S.busy) { e.preventDefault(); e.returnValue = ''; } });
