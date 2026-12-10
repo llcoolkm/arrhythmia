@@ -72,17 +72,21 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 
 <div data-step="2" hidden>
 <h2>Connect the unit</h2>
-<ol><li>Close Novation Components and other music apps.</li>
+<p id="conn-on" class="ok" hidden>The unit is connected.</p>
+<ol id="conn-how"><li>Close Novation Components and other music apps.</li>
 <li>Connect the unit to the computer with a USB cable, and turn it on.</li>
 <li>Select <b>Connect</b>. If Chrome asks, allow MIDI.</li></ol>
-<div class="row"><button id="connect" class="primary">Connect</button></div>
+<div class="row" id="conn-row"><button id="connect" class="primary">Connect</button></div>
 </div>
 
 <div data-step="3" hidden>
 <h2>Install the firmware</h2>
+<p class="ok" id="inst-on" hidden>Arrhythmia <span class="ver"></span> is already on the unit.</p>
+<div id="inst-how">
 <p>Select <b>Install</b>. When <b>Play</b> flashes on the unit, press <b>Play</b>. The unit then installs the firmware: it goes dark for about 10 seconds and starts with the new firmware. Keep this tab open.</p>
 <div class="row"><button id="install" class="primary" disabled>Install</button></div>
 <div id="prompt"></div>
+</div>
 </div>
 
 <div data-step="4" hidden>
@@ -146,11 +150,14 @@ function draw() {
   $('stock').disabled = S.busy; $('pick').disabled = S.busy;
   for (const b of ['load-engines', 'load-modules']) $(b).disabled = S.busy;
   $('fw-on').hidden = !current(); $('fw-get').hidden = current();
+  $('conn-on').hidden = !S.bootOk; $('conn-how').hidden = $('conn-row').hidden = S.bootOk;
+  const already = current() && !S.fwDone;
+  $('inst-on').hidden = !already; $('inst-how').hidden = already;
   $('load-engines').textContent = S.enginesDone ? 'Load again' : 'Load the engines'; $('load-modules').textContent = S.modulesDone ? 'Load again' : 'Load the modules';
   $('back').disabled = S.busy || S.step === 1;
   $('next').hidden = S.step === 7;
   $('next').textContent = S.step === 6 ? 'Save and continue' : 'Next';
-  $('next').disabled = S.busy || (S.step === 2 && !S.bootOk) || (S.step === 3 && !S.fwDone);
+  $('next').disabled = S.busy || (S.step === 2 && !S.bootOk) || (S.step === 3 && !S.fwDone && !current());
   const open = !!((S.crs && S.crs.link && !S.crs.link.err) || (S.mls && S.mls.link && !S.mls.link.err));
   const chip = (k, v, c) => { const d = el('div', '', 'chip ' + c); d.append(el('small', k), el('b', v)); return d; };
   $('chips').replaceChildren(
@@ -194,9 +201,7 @@ async function connect() {
     S.app = v.app.build; S.bootOk = v.boot.build === 4799;
     log(`unit: bootloader ${v.boot.build}, application ${v.app.build}`);
     if (!S.bootOk) note(`Bootloader ${v.boot.build}: this setup supports the Circuit Rhythm with bootloader 4799 only.`, 'bad');
-    else if (S.app === fwLabel) note(`Arrhythmia ${version} is on the unit. Select Next.`, 'ok');
     else if (!S.payload) note(`${S.app === CR.STOCK_LABEL ? 'The unit runs the Novation firmware.' : `The unit runs build ${S.app}.`} It needs Arrhythmia ${version}: select Back, and get the Novation firmware file first.`, 'warn');
-    else note(`${S.app === CR.STOCK_LABEL ? 'The unit runs the Novation firmware.' : `The unit runs build ${S.app}.`} Select Next to install Arrhythmia ${version}.`, 'ok');
   } catch (e) { note(e.message, 'bad'); log(e.message); }
   finally { busy(false); }
 }
@@ -461,8 +466,8 @@ async function saveSounds() {
 $('next').onclick = async () => {
   if (S.busy) return;
   if (S.step === 5) return goSounds();
-  if (S.step === 1) { S.step1Direct = current(); S.step = current() ? 4 : 2; }
-  else if (S.step === 2) { if (current()) S.step = 4; else if (S.payload) S.step = 3; else { S.step = 1; note(`The unit needs Arrhythmia ${version}. Download and select the Novation firmware file.`, 'warn'); draw(); return; } }
+  if (S.step === 1) S.step = 2;
+  else if (S.step === 2) { if (current() || S.payload) S.step = 3; else { S.step = 1; note(`The unit needs Arrhythmia ${version}. Download and select the Novation firmware file.`, 'warn'); draw(); return; } }
   else if (S.step === 3) S.step = 4;
   else if (S.step === 4) S.step = 5;
   else if (S.step === 6) { busy(true); const ok = await saveSounds(); busy(false); if (!ok) return; S.step = 7; }
@@ -471,11 +476,11 @@ $('next').onclick = async () => {
 };
 $('back').onclick = () => {
   if (S.busy || S.step === 1) return;
-  S.step = S.step === 4 && !S.fwDone ? (current() && S.step1Direct ? 1 : 2) : S.step - 1;
+  S.step--;
   if (S.step === 6) sounds(); else note('');
   draw();
 };
-if (navigator.permissions) navigator.permissions.query({ name: 'midi', sysex: true }).then(p => { if (p.state === 'granted') connect().then(() => { if (S.step === 1) note(''); }); }).catch(() => {});
+if (navigator.permissions) navigator.permissions.query({ name: 'midi', sysex: true }).then(p => { if (p.state === 'granted') connect(); }).catch(() => {});
 window.addEventListener('beforeunload', e => { if (S.busy) { e.preventDefault(); e.returnValue = ''; } });
 draw();
 })();
