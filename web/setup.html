@@ -62,10 +62,12 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 
 <div data-step="1">
 <h2>Get the Novation firmware</h2>
+<p id="fw-on" class="ok" hidden>Arrhythmia <span class="ver"></span> is on the unit.</p>
+<div id="fw-get">
 <p>Arrhythmia is made from the Novation firmware 2.0.1. Download it from Novation; this page cannot download it for you.</p>
 <div class="row"><span class="num">1</span><a class="button" id="download" href="https://components.novationmusic.com/api/v2/firmwares/169/file">Download the Novation firmware</a></div>
 <div class="row"><span class="num">2</span><button id="pick">Select the downloaded file</button><input type="file" id="stock" accept=".syx" hidden><span id="picked" class="sub"></span></div>
-<p class="sub">Arrhythmia <span class="ver"></span> is already on the unit? <button id="skip">Skip this step</button></p>
+</div>
 </div>
 
 <div data-step="2" hidden>
@@ -85,16 +87,16 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 
 <div data-step="4" hidden>
 <h2>Load the engines</h2>
-<p>An engine is an instrument for Track 8. The unit plays engines from its microSD card. This step loads them onto the card over the USB cable.</p>
+<p>An engine is an instrument for Track 8. This step loads the engine files onto the microSD card of the unit, over the USB cable. When a pack loads, the unit reads its engine from the card.</p>
 <div class="items"><ul id="items-engines"></ul></div>
-<div class="row"><button id="load-engines" class="primary">Load the engines</button><button id="skip-engines">Skip</button></div>
+<div class="row"><button id="load-engines" class="primary">Load the engines</button></div>
 </div>
 
 <div data-step="5" hidden>
 <h2>Load the modules</h2>
-<p>A module is a small program that uses the pads: visualizers, a paint program, a drum sequencer and games. This step loads them onto the microSD card over the USB cable. Files that you added yourself stay on the card.</p>
+<p>A module is a small program that uses the pads: visualizers, a paint program, a drum sequencer and games. This step loads the module files onto the microSD card, over the USB cable. Files that you added yourself stay on the card.</p>
 <div class="items"><ul id="items-modules"></ul></div>
-<div class="row"><button id="load-modules" class="primary">Load the modules</button><button id="skip-modules">Skip</button></div>
+<div class="row"><button id="load-modules" class="primary">Load the modules</button></div>
 </div>
 
 <div data-step="6" hidden>
@@ -124,7 +126,8 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 'use strict';
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
-const log = s => { $('log').textContent += s + '\n'; };
+let lastLog = '';
+const log = s => { if (s === lastLog) return; lastLog = s; $('log').textContent += s + '\n'; };   // a repeated line once
 let CR, ML, LL, CRE3USB, release, fwLabel, version = '';
 const S = { step: 1, busy: false, access: null, crs: null, mls: null, actions: null, ctx: { pending: null },
             app: null, bootOk: false, fwDone: false, payload: null, catalogue: new Map(), snapshot: null, enginesDone: false, modulesDone: false };
@@ -132,28 +135,29 @@ let nonce = crypto.getRandomValues(new Uint16Array(1))[0] & 0x3FFF;
 
 function status(s, cls) { $('status').textContent = s; $('status').className = cls || ''; }
 function note(s, cls) { $('note').replaceChildren(); if (s) $('note').appendChild(el('p', s, cls || '')); }
+const current = () => S.bootOk && S.app === fwLabel;
 function draw() {
   for (const d of document.querySelectorAll('[data-step]')) d.hidden = +d.dataset.step !== S.step;
   $('stepno').textContent = `Step ${S.step} of 7`;
   if (S.step === 4 || S.step === 5) listItems();
   for (const v of document.querySelectorAll('.ver')) v.textContent = version;
-  const current = S.bootOk && S.app === fwLabel;
   $('connect').disabled = S.busy;
   $('install').disabled = S.busy || !S.payload || S.fwDone;
   $('install').textContent = S.fwDone ? 'Installed' : 'Install';
   $('stock').disabled = S.busy; $('pick').disabled = S.busy;
-  for (const b of ['load-engines', 'skip-engines', 'load-modules', 'skip-modules']) $(b).disabled = S.busy;
+  for (const b of ['load-engines', 'load-modules']) $(b).disabled = S.busy;
+  $('fw-on').hidden = !current(); $('fw-get').hidden = current();
   $('load-engines').textContent = S.enginesDone ? 'Load again' : 'Load the engines'; $('load-modules').textContent = S.modulesDone ? 'Load again' : 'Load the modules';
-  $('back').disabled = S.busy || S.step === 1; $('skip').disabled = S.busy;
-  $('next').hidden = S.step === 7 || S.step === 4 && !S.enginesDone || S.step === 5 && !S.modulesDone;
+  $('back').disabled = S.busy || S.step === 1;
+  $('next').hidden = S.step === 7;
   $('next').textContent = S.step === 6 ? 'Save and continue' : 'Next';
-  $('next').disabled = S.busy || (S.step === 1 && !S.payload) || (S.step === 2 && !S.bootOk) || (S.step === 3 && !S.fwDone);
+  $('next').disabled = S.busy || (S.step === 2 && !S.bootOk) || (S.step === 3 && !S.fwDone);
   const open = !!((S.crs && S.crs.link && !S.crs.link.err) || (S.mls && S.mls.link && !S.mls.link.err));
   const chip = (k, v, c) => { const d = el('div', '', 'chip ' + c); d.append(el('small', k), el('b', v)); return d; };
   $('chips').replaceChildren(
     chip('Unit', open ? 'Connected' : 'Not connected', open ? 'ok' : 'bad'),
-    chip('Firmware', S.app == null ? '-' : current || S.fwDone ? `Arrhythmia ${version}` : S.app === CR?.STOCK_LABEL ? 'Novation' : `Build ${S.app}`,
-         S.app == null ? '' : current || S.fwDone ? 'ok' : 'warn'),
+    chip('Firmware', S.app == null ? '-' : current() || S.fwDone ? `Arrhythmia ${version}` : S.app === CR?.STOCK_LABEL ? 'Novation' : `Build ${S.app}`,
+         S.app == null ? '' : current() || S.fwDone ? 'ok' : 'warn'),
     chip('Card', S.snapshot ? 'Read' : '-', S.snapshot ? 'ok' : ''),
     chip('Job', S.busy ? 'Busy: wait' : S.ctx.pending ? 'Unknown result' : 'Idle', S.busy ? 'busy' : S.ctx.pending ? 'warn' : ''));
 }
@@ -350,7 +354,7 @@ async function loadEngines() {
     item('engines', file, it.entry.name, 'loaded', 'ok');
   }
   if (!(await scan(actions))) return stop(`The card cannot be read. ${again}`);
-  S.enginesDone = true; status('The engines are on the card.', 'ok'); note('Done. Select Next.', 'ok'); draw();
+  S.enginesDone = true; status('The engines are on the card.', 'ok'); note('Done.', 'ok'); draw();
 }
 async function loadModules() {
   if (S.busy) return;
@@ -397,18 +401,16 @@ async function loadModules() {
   if (!(await scan(actions))) return stop(`The card cannot be read. ${again}`);
   const kept = [...itemState.values()].filter(i => i.kind === 'modules' && i.cls === 'warn').map(i => i.label);
   S.modulesDone = true; status('The modules are on the card.', 'ok');
-  note(kept.length ? `Done. ${kept.join(', ')}: another version is on the card, so it stays. To replace it, use the loader. Select Next.` : 'Done. Select Next.', kept.length ? 'warn' : 'ok');
+  note(kept.length ? `Done. ${kept.join(', ')}: another version is on the card, so it stays. To replace it, use the loader.` : 'Done.', kept.length ? 'warn' : 'ok');
   draw();
 }
 $('load-engines').onclick = loadEngines;
 $('load-modules').onclick = loadModules;
-$('skip-engines').onclick = () => { if (!S.busy) { S.step = 5; note(''); draw(); } };
-$('skip-modules').onclick = () => goSounds();
 // Step 6 needs the card read; when steps 4 and 5 were skipped, it reads it here.
 async function goSounds() {
   if (S.busy) return;
   note('');
-  if (!S.snapshot) { busy(true); const ok = await cardReady('Then select Skip again.'); busy(false); if (!ok) return; }
+  if (!S.snapshot) { busy(true); const ok = await cardReady('Then select Next again.'); busy(false); if (!ok) return; }
   S.step = 6; sounds(); draw();
 }
 
@@ -457,12 +459,10 @@ async function saveSounds() {
 }
 
 // ---- navigation: 1 file, 2 connect, 3 install, 4 engines, 5 modules, 6 engine per pack, 7 done
-const current = () => S.bootOk && S.app === fwLabel;
-$('skip').onclick = () => { if (S.busy) return; S.step = 2; note(''); draw(); };
 $('next').onclick = async () => {
   if (S.busy) return;
   if (S.step === 5) return goSounds();
-  if (S.step === 1) S.step = 2;
+  if (S.step === 1) { S.step1Direct = current(); S.step = current() ? 4 : 2; }
   else if (S.step === 2) { if (current()) S.step = 4; else if (S.payload) S.step = 3; else { S.step = 1; note(`The unit needs Arrhythmia ${version}. Download and select the Novation firmware file.`, 'warn'); draw(); return; } }
   else if (S.step === 3) S.step = 4;
   else if (S.step === 4) S.step = 5;
@@ -472,10 +472,11 @@ $('next').onclick = async () => {
 };
 $('back').onclick = () => {
   if (S.busy || S.step === 1) return;
-  S.step = S.step === 4 && !S.fwDone ? 2 : S.step - 1;
+  S.step = S.step === 4 && !S.fwDone ? (current() && S.step1Direct ? 1 : 2) : S.step - 1;
   if (S.step === 6) sounds(); else note('');
   draw();
 };
+if (navigator.permissions) navigator.permissions.query({ name: 'midi', sysex: true }).then(p => { if (p.state === 'granted') connect().then(() => { if (S.step === 1) note(''); }); }).catch(() => {});
 window.addEventListener('beforeunload', e => { if (S.busy) { e.preventDefault(); e.returnValue = ''; } });
 draw();
 })();
