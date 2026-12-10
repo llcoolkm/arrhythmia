@@ -179,7 +179,8 @@ function draw() {
     chip('Card', S.snapshot ? 'Read' : '-', S.snapshot ? 'ok' : ''),
     chip('Job', S.busy ? 'Busy: wait' : S.ctx.pending ? 'Unknown result' : 'Idle', S.busy ? 'busy' : S.ctx.pending ? 'warn' : ''));
 }
-function busy(on) { S.busy = on; if (on) $('bar').value = 0; draw(); }
+// S.hold: a whole read or load runs (held); a card job's own busy(false) does not end it
+function busy(on) { S.busy = on || !!S.hold; if (on) $('bar').value = 0; draw(); }
 
 // ---- the cores
 try {
@@ -374,11 +375,10 @@ function engineStates() {
   }
 }
 async function engines() {
-  if (S.busy) return;
   note(''); const again = 'Then select the button again.';
   if (!S.read.engines) {
-    busy(true); const actions = await cardReady(again); busy(false); if (!actions) return;
-    engineStates(); S.read.engines = true; status('Card read.', 'ok'); draw(); return;
+    note('Reading the card...'); const actions = await cardReady(again); if (!actions) return;
+    note(''); engineStates(); S.read.engines = true; status('Card read.', 'ok'); draw(); return;
   }
   const actions = S.actions, jobs = toLoad('engines'); let n = 0;
   for (const j of jobs) {
@@ -419,7 +419,7 @@ async function readModules(actions) {
     }
     return out;
   });
-  if (!r.ok) return false;
+  if (!r.ok) { log(`read the modules: ${r.error ? r.error.message : 'failed'}`); S.moduleError = r.error ? r.error.message : ''; return false; }
   for (const a of ML.MODULE_ASSETS) {
     const { v, other } = r.value.get(a.file);
     if (other) item('modules', a.file, moduleLabel(a.file), `pad ${+a.file.slice(0, 2)} is used by ${other}`, 'warn');
@@ -430,11 +430,10 @@ async function readModules(actions) {
   return true;
 }
 async function modules() {
-  if (S.busy) return;
   note(''); const again = 'Then select the button again.';
   if (!S.read.modules) {
-    busy(true); const actions = await cardReady(again); busy(false); if (!actions) return;
-    if (!(await readModules(actions))) { note(`The modules on the card cannot be read. ${again}`, 'bad'); draw(); return; }
+    note('Reading the card...'); const actions = await cardReady(again); if (!actions) return;
+    note(''); if (!(await readModules(actions))) { note(`The modules on the card cannot be read${S.moduleError ? ` (${S.moduleError})` : ''}. ${again}`, 'bad'); draw(); return; }
     S.read.modules = true; status('Card read.', 'ok'); draw(); return;
   }
   let blobs; try { blobs = await publishedModules(); } catch (e) { note(`Cannot download ${e.message}. ${again}`, 'bad'); draw(); return; }
@@ -467,13 +466,15 @@ async function modules() {
   if (!(await readModules(S.actions)) || !(await scan(S.actions))) { note(`The card cannot be read. ${again}`, 'bad'); draw(); return; }
   status('Modules loaded.', 'ok'); note('Done.', 'ok'); draw();
 }
-$('load-engines').onclick = engines;
-$('load-modules').onclick = modules;
+// a read or a load holds the page busy from start to end: the buttons stay disabled and the Job box shows it
+const held = f => async () => { if (S.busy) return; S.hold = true; busy(true); try { await f(); } finally { S.hold = false; busy(false); } };
+$('load-engines').onclick = held(engines);
+$('load-modules').onclick = held(modules);
 // Step 6 needs the card read; when steps 4 and 5 were skipped, it reads it here.
 async function goSounds() {
   if (S.busy) return;
   note('');
-  if (!S.snapshot) { busy(true); const ok = await cardReady('Then select Next again.'); busy(false); if (!ok) return; }
+  if (!S.snapshot) { S.hold = true; busy(true); const ok = await cardReady('Then select Next again.'); S.hold = false; busy(false); if (!ok) return; }
   S.step = 6; sounds(); draw();
 }
 
@@ -544,7 +545,7 @@ $('next').onclick = async () => {
   else if (S.step === 2) { if (current() || S.payload) S.step = 3; else { S.step = 1; note(`The unit needs Arrhythmia ${version}. Download and select the Novation firmware file.`, 'warn'); draw(); return; } }
   else if (S.step === 3) S.step = 4;
   else if (S.step === 4) S.step = 5;
-  else if (S.step === 6) { busy(true); const ok = await saveSounds(); busy(false); if (!ok) return; S.step = 7; }
+  else if (S.step === 6) { S.hold = true; busy(true); const ok = await saveSounds(); S.hold = false; busy(false); if (!ok) return; S.step = 7; }
   note('');
   draw();
 };

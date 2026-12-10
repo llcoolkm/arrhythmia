@@ -454,7 +454,13 @@ class Card {
   async list() {
     return this.run({ op: 'list', what: 'List' }, async () => {
       await this.must(enc.list(), 'List');
-      const st = await this.wait('List', J_LIST);
+      let st;
+      try { st = await this.wait('List', J_LIST); }
+      catch (e) {   // no folder Modules (a card that never had a module): an empty list; the first write makes the folder
+        if (!(e.kind === 'failed' && e.st && e.st.result === W_NOTFOUND)) throw e;
+        await this.must(enc.end(), 'End');
+        return { files: [], capped: false };
+      }
       if (st.count > LIST_CAP) throw new CardError('failed', `List: the unit reports ${st.count} entries (at most ${LIST_CAP}).`, st);
       const files = [];
       for (let i = 0; i < st.count; i++) {
