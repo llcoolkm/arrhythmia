@@ -125,6 +125,7 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 <p class="sub">To change an engine later, open this setup again.</p>
 </div>
 
+<p id="need" class="warn" hidden></p>
 <div id="note"></div>
 <div class="nav"><button id="back">Back</button><button id="next" class="primary" disabled>Next</button></div>
 </section>
@@ -144,24 +145,38 @@ const log = s => { if (s === lastLog) return; lastLog = s; $('log').textContent 
 let CR, ML, LL, CRE3USB, release, fwLabel, version = '';
 const S = { step: 1, busy: false, access: null, crs: null, mls: null, actions: null, ctx: { pending: null },
             app: null, bootOk: false, fwDone: false, payload: null, catalogue: new Map(), snapshot: null, read: { engines: false, modules: false } };
+const choice = new Map();   // step 6: `${type}:${selector}` -> 'samples' or an engine file
 let nonce = crypto.getRandomValues(new Uint16Array(1))[0] & 0x3FFF;
 
 function status(s, cls) { $('status').textContent = s; $('status').className = cls || ''; }
 function note(s, cls) { $('note').replaceChildren(); if (s) $('note').appendChild(el('p', s, cls || '')); }
 const current = () => S.bootOk && S.app === fwLabel;
+// Is a Circuit Rhythm port there now? Chrome updates the port state when the cable or the power goes.
+const present = () => !!S.access && [...S.access.inputs.values()].some(p => /circuit rhythm/i.test(p.name) && p.state === 'connected');
+const arrhythmia = () => current() || S.fwDone;
+const canCard = () => present() && arrhythmia();
+// What the step needs before its action can run; '' when nothing is missing.
+function need() {
+  if (S.step < 3 || S.step === 7 || S.busy) return '';
+  if (!present()) return 'The unit is not connected. Connect it with the USB cable and turn it on.';
+  if (S.app == null) return 'Checking the unit...';
+  if (S.step === 3) return S.bootOk ? '' : 'This setup supports the Circuit Rhythm with bootloader 4799 only.';
+  return arrhythmia() ? '' : `The unit does not run Arrhythmia ${version}. Select Back to step 1.`;
+}
 function draw() {
   for (const d of document.querySelectorAll('[data-step]')) d.hidden = +d.dataset.step !== S.step;
   $('stepno').textContent = `Step ${S.step} of 7`;
   if (S.step === 4 || S.step === 5) listItems();
   for (const v of document.querySelectorAll('.ver')) v.textContent = version;
   $('connect').disabled = S.busy;
-  $('install').disabled = S.busy || !S.payload || S.fwDone;
+  $('install').disabled = S.busy || !S.payload || S.fwDone || !present() || !S.bootOk;
   $('install').textContent = S.fwDone ? 'Installed' : 'Install';
   $('stock').disabled = S.busy; $('pick').disabled = S.busy;
   drawItems();
   for (const kind of ['engines', 'modules']) { const b = $(`load-${kind}`), r = S.read[kind], n = toLoad(kind).length;
     b.textContent = !r ? 'Read the card' : n ? `Load ${n} ${n === 1 ? kind.slice(0, -1) : kind}` : 'All up to date';
-    b.disabled = S.busy || (!!r && !n); }
+    b.disabled = S.busy || (!!r && !n) || !canCard(); }
+  const why = need(); $('need').textContent = why; $('need').hidden = !why || S.step === 3 && (S.fwDone || current());
   $('fw-on').hidden = !current(); $('fw-get').hidden = current();
   $('conn-on').hidden = !S.bootOk; $('conn-how').hidden = $('conn-row').hidden = S.bootOk;
   const already = current() && !S.fwDone;
@@ -169,8 +184,10 @@ function draw() {
   $('back').disabled = S.busy || S.step === 1;
   $('next').hidden = S.step === 7;
   $('next').textContent = S.step === 6 ? 'Save and continue' : 'Next';
-  $('next').disabled = S.busy || (S.step === 2 && !S.bootOk) || (S.step === 3 && !S.fwDone && !current());
-  const open = !!((S.crs && S.crs.link && !S.crs.link.err) || (S.mls && S.mls.link && !S.mls.link.err));
+  $('next').disabled = S.busy || (S.step === 2 && !S.bootOk) || (S.step === 3 && !S.fwDone && !current()) ||
+    (S.step === 5 && !S.snapshot && !canCard()) || (S.step === 6 && choice.size > 0 && !canCard());
+  for (const e of document.querySelectorAll('#packgrid button, #packpick select')) e.disabled = S.busy || e.dataset.off === '1' || !canCard();
+  const open = present() && !!((S.crs && S.crs.link && !S.crs.link.err) || (S.mls && S.mls.link && !S.mls.link.err) || S.app != null);
   const chip = (k, v, c) => { const d = el('div', '', 'chip ' + c); d.append(el('small', k), el('b', v)); return d; };
   $('chips').replaceChildren(
     chip('Unit', open ? 'Connected' : 'Not connected', open ? 'ok' : 'bad'),
@@ -196,7 +213,16 @@ try {
 } catch (e) { status(`The setup cannot start: ${e.message}. Reload the page.`, 'bad'); log(e.stack || e.message); return; }
 
 // ---- step 1: connect (installer session)
-async function midi() { if (!S.access) S.access = await navigator.requestMIDIAccess({ sysex: true }); return S.access; }
+async function midi() {
+  if (!S.access) { S.access = await navigator.requestMIDIAccess({ sysex: true }); S.access.addEventListener('statechange', ports); }
+  return S.access;
+}
+// The cable or the power changed: unplugged, the unit is unknown; back again, the page asks it quietly (not during a job).
+function ports() {
+  if (!present()) { if (!S.busy) { S.app = null; S.bootOk = false; } }
+  else if (S.app == null && !S.busy && S.step >= 2) setTimeout(() => { if (present() && S.app == null && !S.busy) connect(true); }, 800);
+  draw();
+}
 function unitPair(session) { const p = session.pairs(); return p.find(x => /circuit rhythm/i.test(x.name)) || p[0] || null; }
 async function connect(quiet) {   // quiet: the check when the page opens; it shows nothing when it finds no unit
   if (S.busy) return;
@@ -486,7 +512,6 @@ function engineOk(file) {
          (S.build < CRE3USB.policy.minimum_app_build || row.engineFormat === 'CRE3');
 }
 // Step 6: the 32 pads of the Packs view; select one, then its engine. Choices are written by Save and continue.
-const choice = new Map();   // `${type}:${selector}` -> 'samples' or an engine file
 let selKey = null;
 const rowKey = r => `${r.type}:${r.selector}`;
 const curOf = r => r.effective === 2 && r.effectiveName ? r.effectiveName.toLowerCase() + '.dse' : 'samples';
@@ -508,7 +533,8 @@ function sounds() {
     b.appendChild(el('strong', String(pad)));
     b.appendChild(el('div', r ? (r.type === 3 ? 'Factory' : r.name || 'Pack') : 'Empty'));
     if (r) { b.appendChild(el('div', engineLabel(valOf(r)), 'pe')); if (valOf(r) !== curOf(r)) b.className = 'changed'; b.onclick = () => select(r); }
-    b.disabled = S.busy || !r || !LL.writable(r, S.snapshot);
+    b.dataset.off = !r || !LL.writable(r, S.snapshot) ? '1' : '';
+    b.disabled = S.busy || b.dataset.off === '1' || !canCard();
     b.setAttribute('aria-pressed', String(!!r && selKey === rowKey(r)));
     grid.appendChild(b);
   }
@@ -518,7 +544,7 @@ function sounds() {
   const sel = el('select'), opts = [['samples', 'Samples'], ...files.map(v => [v, engineLabel(v)])];
   if (!opts.some(([v]) => v === curOf(r))) opts.push([curOf(r), `${engineLabel(curOf(r))} (other)`]);
   for (const [v, t] of opts) { const o = el('option', t); o.value = v; sel.appendChild(o); }
-  sel.value = valOf(r); sel.disabled = S.busy;
+  sel.value = valOf(r); sel.disabled = S.busy || !canCard();
   sel.onchange = () => { if (sel.value === curOf(r)) choice.delete(selKey); else choice.set(selKey, sel.value); sounds(); };
   pick.append(el('b', r.type === 3 ? 'Pack 1: Factory' : `Pack ${r.pad}${r.name ? `: ${r.name}` : ''}`), sel);
   if (r.type === 3) pick.appendChild(el('span', 'Also used by packs without their own engine.', 'sub'));
