@@ -41,7 +41,7 @@ Arrhythmia is not affiliated with Novation or Focusrite. Novation and Focusrite 
 
 | To | Do this |
 |---|---|
-| Install the firmware | [Install](#install), below |
+| Install firmware, engines and modules | [Setup](https://llcoolkm.github.io/arrhythmia/web/index.html?setup), step by step ([Install](#install), below) |
 | Put the engines on the card | [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html): **Connect MIDI**, **Scan card**, **Put engines on the card** |
 | Change the engine of a pack | [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html): **Scan card**, click the pack, choose the engine, **Save choice**. On the unit: load the pack |
 | Play the engine | Select **Track 8** and play the pads |
@@ -70,12 +70,12 @@ Before you start, make a backup of the microSD card ([procedure](docs/user/insta
 1. Download the Novation firmware 2.0.1: <https://components.novationmusic.com/api/v2/firmwares/169/file>.
 2. Close Novation Components and all other music applications.
 3. Connect the unit to the computer with a USB cable.
-4. Open <https://llcoolkm.github.io/arrhythmia/web/> in Chrome.
-5. Click **Connect MIDI**.
-6. Select the downloaded file.
-7. Click **Install**.
-8. When **Play** flashes on the unit, push **Play**.
-9. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html), click **Scan card**, then **Put engines on the card**. All engines are selected by default.
+4. Open the setup in Chrome: <https://llcoolkm.github.io/arrhythmia/web/index.html?setup>.
+5. Follow the steps. The setup installs the firmware, puts all engines and modules on the microSD card, and sets
+   the sound of each pack.
+
+To do the steps one at a time: the [installer](https://llcoolkm.github.io/arrhythmia/web/) and the
+[loader](https://llcoolkm.github.io/arrhythmia/web/loader.html).
 
 Troubleshooting, other download procedures and the return to stock: [install guide](docs/user/install.md).
 
