@@ -10,7 +10,7 @@ Current release: **0.3.3** ([release notes](RELEASE-NOTES-0.3.3.md)).
 **Install:** open the [setup](https://llcoolkm.github.io/arrhythmia/web/setup.html) in Chrome and follow the steps. It installs the firmware, the engines and
 the modules.
 
-Film: [an overview of Arrhythmia 0.3.3](https://youtu.be/QGlV2llvi7I).
+Film: [an overview of Arrhythmia 0.3.3](https://youtu.be/2QAi-_iHK5Q).
 
 Many of the ideas in Arrhythmia, and some of the testing, came from my dear friend Cliff Lothar.
 
