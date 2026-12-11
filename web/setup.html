@@ -123,6 +123,11 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 <h2>Done</h2>
 <ol><li>Turn the unit off and on.</li><li>Select <b>Track 8</b> and play the pads.</li></ol>
 <p class="sub">To change an engine later, open this setup again.</p>
+<h3>What next</h3>
+<ul>
+<li><a id="notes-link" href="https://github.com/llcoolkm/arrhythmia/releases" target="_blank" rel="noopener">Release notes</a>: what is new in this release.</li>
+<li><a href="https://www.youtube.com/playlist?list=PLQVRoCHdUDQI" target="_blank" rel="noopener">Films</a>: the engines and the modules on the unit.</li>
+</ul>
 </div>
 
 <p id="need" class="warn" hidden></p>
@@ -210,6 +215,7 @@ try {
   release = JSON.parse(new DOMParser().parseFromString(ih, 'text/html').getElementById('release').textContent);
   const fw = CR.builds(release).find(b => b.name === 'firmware'); fwLabel = fw.output.label;
   version = (/(\d+\.\d+\.\d+)\s*$/.exec(release.name) || [])[1] || '';
+  if (version) $('notes-link').href = `https://github.com/llcoolkm/arrhythmia/releases/tag/v${version}`;
 } catch (e) { status(`The setup cannot start: ${e.message}. Reload the page.`, 'bad'); log(e.stack || e.message); return; }
 
 // ---- step 1: connect (installer session)
