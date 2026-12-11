@@ -106,12 +106,12 @@ The release adds the Pong module.
 
 ## Engine files
 
-| File | Engine | Version | Format minor | Voices | Size | SHA-256 |
-|---|---|---|---|---|---|---|
-| `fm.dse` | FM, class 1 | 3.0.1 | 2 | 4 | 25,600 bytes | `6d83414f68218cba2c271a97bb8ea857b114cbb957c4df4f589e1d6250522ce9` |
-| `formant.dse` | formant, class 6 | 1.0.0 | 1 | 4 | 13,037 bytes | `3d4c45bf4018309154d4d2fc72d80615b136c419ad2840c0635464f42017beab` |
-| `rings.dse` | Rings, class 5 | 1.2.1 | 1 | 4 | 15,347 bytes | `968ceaf4169f73054b95ad91151e154ecc44d22105aeb10eec9e567415611884` |
-| `303.dse` | 303, class 3 | 1.0.0 | 2 | 1 | 14,893 bytes | `d3049668c2c92ff8123ea0dd04fbcca76280d5fb52b36460f84dba5df83ae93a` |
+| File | Engine | Class | Version | Format minor | Voices | Size (bytes) | SHA-256 |
+|---|---|---|---|---|---|---|---|
+| `fm.dse` | FM | 1 | 3.0.1 | 2 | 4 | 25,600 | `6d83414f68218cba2c271a97bb8ea857b114cbb957c4df4f589e1d6250522ce9` |
+| `formant.dse` | formant | 6 | 1.0.0 | 1 | 4 | 13,037 | `3d4c45bf4018309154d4d2fc72d80615b136c419ad2840c0635464f42017beab` |
+| `rings.dse` | Rings | 5 | 1.2.1 | 1 | 4 | 15,347 | `968ceaf4169f73054b95ad91151e154ecc44d22105aeb10eec9e567415611884` |
+| `303.dse` | 303 | 3 | 1.0.0 | 2 | 1 | 14,893 | `d3049668c2c92ff8123ea0dd04fbcca76280d5fb52b36460f84dba5df83ae93a` |
 
 * All four files are by km, MIT licence. `303.dse` is built on Open303 by Robin Schmidt, MIT licence.
 * `rings.dse` ports the resonators of Mutable Instruments Rings under the MIT licence. The notice is in
@@ -139,19 +139,19 @@ The page [engines for developers](docs/user/engines-dev.md) is the contract. 0.3
 The release has 11 module files. Pong is new. `10euclid.mod` is at revision 11: only its list of builds is new, and
 it enables Rec and Clear on build 7474. The module logic is unchanged.
 
-| File | Size | SHA-256 |
+| File | Size (bytes) | SHA-256 |
 |---|---|---|
-| `01life.mod` | 3,148 bytes | `5afda39947642c887b7d746328d4b84e823a4647598677b92d5e6fdc8176ae21` |
-| `02rain.mod` | 3,036 bytes | `52bb93a6ba80d3570435bb503d67d5d9fb88806d93f9ae28a44c07202bde4c59` |
-| `03balls.mod` | 3,164 bytes | `944c2bb7da3bb0f76e707704a2fd875875d35abf08f2c80252814bf978092f14` |
-| `04stars.mod` | 164 bytes | `fe63caa0e36500b0150f9580ca356e36dbdd5f31ecfe522f26206b58f56c5c27` |
-| `05lights.mod` | 1,788 bytes | `08c028a9c067f00ba59a3df0933b3690b002e540f87c5827c5a479a8049f7a8e` |
-| `09paint.mod` | 1,612 bytes | `c10fb6bf9a4462475171e47ee6c02c853a1dee8b8cc1e03f784003d770e08a28` |
-| `10euclid.mod` | 12,520 bytes | `39c06341b4578e179f120b37fe426957e47364f8bb8c504a829897d534cd211a` |
-| `11pulse.mod` | 1,472 bytes | `f94e225811cba83505cec20f74663ebe318997942356291d7a736a853369552a` |
-| `17snake.mod` | 2,300 bytes | `5cd832b88e0f1d02b282b7ee430778e96b26fab194c981917ee8a0484a410c40` |
-| `18mole.mod` | 1,864 bytes | `feaa70a5e5ccb1c22295315a911dfab7c7df76583969fa52182a4065d9a3133d` |
-| `19pong.mod` | 3,696 bytes | `d3ea4b32807bc196e24810af04f28c95fd64602c3ac6c717e39f29343a202ee8` |
+| `01life.mod` | 3,148 | `5afda39947642c887b7d746328d4b84e823a4647598677b92d5e6fdc8176ae21` |
+| `02rain.mod` | 3,036 | `52bb93a6ba80d3570435bb503d67d5d9fb88806d93f9ae28a44c07202bde4c59` |
+| `03balls.mod` | 3,164 | `944c2bb7da3bb0f76e707704a2fd875875d35abf08f2c80252814bf978092f14` |
+| `04stars.mod` | 164 | `fe63caa0e36500b0150f9580ca356e36dbdd5f31ecfe522f26206b58f56c5c27` |
+| `05lights.mod` | 1,788 | `08c028a9c067f00ba59a3df0933b3690b002e540f87c5827c5a479a8049f7a8e` |
+| `09paint.mod` | 1,612 | `c10fb6bf9a4462475171e47ee6c02c853a1dee8b8cc1e03f784003d770e08a28` |
+| `10euclid.mod` | 12,520 | `39c06341b4578e179f120b37fe426957e47364f8bb8c504a829897d534cd211a` |
+| `11pulse.mod` | 1,472 | `f94e225811cba83505cec20f74663ebe318997942356291d7a736a853369552a` |
+| `17snake.mod` | 2,300 | `5cd832b88e0f1d02b282b7ee430778e96b26fab194c981917ee8a0484a410c40` |
+| `18mole.mod` | 1,864 | `feaa70a5e5ccb1c22295315a911dfab7c7df76583969fa52182a4065d9a3133d` |
+| `19pong.mod` | 3,696 | `d3ea4b32807bc196e24810af04f28c95fd64602c3ac6c717e39f29343a202ee8` |
 
 ## Known limitations
 
