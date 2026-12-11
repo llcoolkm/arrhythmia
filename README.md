@@ -24,7 +24,7 @@ Arrhythmia is not affiliated with Novation or Focusrite. Novation and Focusrite 
   | Engine | Version | What it is | Sounds | Voices | Film |
   |---|---|---|---|---|---|
   | FM | 3.0.1 | 4-operator FM synthesizer | 64 | 4 | |
-  | Formant | 1.0.0 | a voice that sings vowels | 16 | 4 | |
+  | Formant | 1.0.0 | a voice that sings vowels | 16 | 4 | <https://youtu.be/sAg9wP7lE0c> |
   | Rings | 1.2.2 | struck and plucked resonators | 9 | 4 | <https://youtu.be/ZmgQ_hZRcNo> |
   | 303 | 1.0.0 | bass line synthesizer with accent and slide | 16 | 1 | <https://youtu.be/XeHMX-cDEv4> |
 
