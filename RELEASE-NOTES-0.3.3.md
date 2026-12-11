@@ -46,11 +46,13 @@ The release adds the Pong module.
   (firmware build 7448 and later). Knobs 5 to 8 are saved in the project in a new record. The record of knobs 1 to 4
   and the pads does not change, so 0.3.2 still reads it
   ([Engine page knobs at format minor 2](docs/user/engines-dev.md#engine-page-knobs-at-format-minor-2)).
-* **Rings 1.2.1.** `rings.dse` 1.2.1 has 9 sounds on page 2 of the Sample view. Each sound is one model with one
+* **Rings 1.2.2.** `rings.dse` 1.2.2 has 9 sounds on page 2 of the Sample view. Each sound is one model with one
   exciter. The model row and the exciter row on page 1 have a fourth pad, Sound. At Sound, the row follows the
   selected sound. Each step can play its own sound, so one track can play several models
   ([Rings](docs/user/engines.md#rings)). The output level is 8 dB lower than in the 1.2.0 test file, which was
   much louder than the sample tracks.
+  On 2026-12-11, 1.2.2 replaced 1.2.1 in this release: the modal model decays at the rate of the original Rings. In
+  1.2.1, each modal note rang twice as long as on Rings.
 * **Pong module.** `19pong.mod` is a Pong game for one or two players, on pad 19 of the picker. A hit plays a note
   ([Pong](docs/user/modules.md#pong-pad-19)).
 * **Engine files above 15,360 bytes over USB.** The loader writes a file above 15,360 bytes, such as `fm.dse` 3.0.1,
@@ -96,7 +98,7 @@ The release adds the Pong module.
   refuses it at check 1 and the pack plays samples.
 * `303.dse` 1.0.0 is format minor 2 with step tools and needs firmware build 7466 or later.
 * `formant.dse` 1.0.0 is unchanged from 0.3.2.
-* Replace `rings.dse` 1.0.0 with 1.2.1. In a project saved with an earlier Rings, the model row and the exciter row
+* Replace `rings.dse` 1.0.0 with 1.2.2. In a project saved with an earlier Rings, the model row and the exciter row
   can keep their old model and exciter. Tap Sound in both rows to use the sounds.
 * `fm.dse` 3.0.1 is 25,600 bytes. The loader writes it over USB in parts on firmware build 7442 and later. On an
   older build, use a card reader.
@@ -110,7 +112,7 @@ The release adds the Pong module.
 |---|---|---|---|---|---|---|---|
 | `fm.dse` | FM | 1 | 3.0.1 | 2 | 4 | 25,600 | `6d83414f68218cba2c271a97bb8ea857b114cbb957c4df4f589e1d6250522ce9` |
 | `formant.dse` | formant | 6 | 1.0.0 | 1 | 4 | 13,037 | `3d4c45bf4018309154d4d2fc72d80615b136c419ad2840c0635464f42017beab` |
-| `rings.dse` | Rings | 5 | 1.2.1 | 1 | 4 | 15,347 | `968ceaf4169f73054b95ad91151e154ecc44d22105aeb10eec9e567415611884` |
+| `rings.dse` | Rings | 5 | 1.2.2 | 1 | 4 | 15,347 | `c264bad645c457ae8cf3e4670eca3063ab2044e61c72d1070f064b9506ef1849` |
 | `303.dse` | 303 | 3 | 1.0.0 | 2 | 1 | 14,893 | `d3049668c2c92ff8123ea0dd04fbcca76280d5fb52b36460f84dba5df83ae93a` |
 
 * All four files are by km, MIT licence. `303.dse` is built on Open303 by Robin Schmidt, MIT licence.
@@ -219,7 +221,7 @@ time: [install guide](docs/user/install.md).
 1. Install arrhythmia-firmware with the installer page. The page shows build 7474.
 2. Open the [loader](https://llcoolkm.github.io/arrhythmia/web/loader.html).
 3. Under **Engines**, select **Scan card**.
-4. Replace `fm.dse` with 3.0.1 of this release. Replace `rings.dse` with 1.2.1. Add the other engine files if you
+4. Replace `fm.dse` with 3.0.1 of this release. Replace `rings.dse` with 1.2.2. Add the other engine files if you
    want them.
 5. Under **Modules**, update `10euclid.mod` to revision 11. Add `19pong.mod` if you want it.
 6. Save project edits on the unit.

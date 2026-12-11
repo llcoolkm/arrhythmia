@@ -21,7 +21,7 @@
  "builds": [
   {
    "name": "firmware",
-   "description": "Arrhythmia 0.3.3. Engine file format minor 2 with eight engine page knobs, FM shaped sounds and step tools; card-loaded fm.dse 3.0.1, formant.dse 1.0.0, rings.dse 1.2.1 and 303.dse 1.0.0.",
+   "description": "Arrhythmia 0.3.3. Engine file format minor 2 with eight engine page knobs, FM shaped sounds and step tools; card-loaded fm.dse 3.0.1, formant.dse 1.0.0, rings.dse 1.2.2 and 303.dse 1.0.0.",
    "output": {
     "version_digits": [
      0,

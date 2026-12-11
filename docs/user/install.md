@@ -96,7 +96,7 @@ Requires Python 3.12 (standard library only). Run the commands from the top fold
 
 arrhythmia-firmware contains no engine. Pluggable engines load on track 8. Until a pack selects an engine, the
 track plays the samples of the pack.
-0.3.3 ships `fm.dse` 3.0.1, `formant.dse` 1.0.0, `rings.dse` 1.2.1 and `303.dse` 1.0.0. FM needs firmware build 7466
+0.3.3 ships `fm.dse` 3.0.1, `formant.dse` 1.0.0, `rings.dse` 1.2.2 and `303.dse` 1.0.0. FM needs firmware build 7466
 or later. The loader and `tools/module.py` refuse to install it on an earlier build, and they refuse every engine file
 on firmware below build 7400, so install the firmware first.
 
@@ -122,7 +122,7 @@ build 7442 or later. The engine files of 0.3.3:
 |---|---|---|---|
 | `fm.dse` | 3.0.1 | 25,600 bytes | `6d83414f68218cba2c271a97bb8ea857b114cbb957c4df4f589e1d6250522ce9` |
 | `formant.dse` | 1.0.0 | 13,037 bytes | `3d4c45bf4018309154d4d2fc72d80615b136c419ad2840c0635464f42017beab` |
-| `rings.dse` | 1.2.1 | 15,347 bytes | `968ceaf4169f73054b95ad91151e154ecc44d22105aeb10eec9e567415611884` |
+| `rings.dse` | 1.2.2 | 15,347 bytes | `c264bad645c457ae8cf3e4670eca3063ab2044e61c72d1070f064b9506ef1849` |
 | `303.dse` | 1.0.0 | 14,893 bytes | `d3049668c2c92ff8123ea0dd04fbcca76280d5fb52b36460f84dba5df83ae93a` |
 
 ## Check that it works

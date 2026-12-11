@@ -1,6 +1,6 @@
 # Arrhythmia: the formant, Rings and 303 engines
 
-Applies to Arrhythmia 0.3.3, firmware build 7474, with `formant.dse` 1.0.0 and `rings.dse` 1.2.1. The changes since
+Applies to Arrhythmia 0.3.3, firmware build 7474, with `formant.dse` 1.0.0 and `rings.dse` 1.2.2. The changes since
 0.3.2 are in the [changelog](../../changelog.md). Known limitations of 0.3.2: see the
 [0.3.2 release notes](../../RELEASE-NOTES-0.3.2.md).
 
@@ -11,7 +11,7 @@ Pluggable engines load on track 8. The 0.3.3 release has four engine files. The 
 |---|---|---|---|
 | `fm.dse` 3.0.1 | FM synth ([synth.md](synth.md)) | 64 | 4 |
 | `formant.dse` 1.0.0 | formant: a voice that sings vowels | 16, on page 2 of the Sample view | 4 |
-| `rings.dse` 1.2.1 | Rings: struck and plucked resonators | 9, on page 2 of the Sample view | 4 |
+| `rings.dse` 1.2.2 | Rings: struck and plucked resonators | 9, on page 2 of the Sample view | 4 |
 | `303.dse` 1.0.0 | 303: a bass line synth with accent and slide | 16 presets, on page 2 of the Sample view | 1 |
 
 ## Change the engine of a pack

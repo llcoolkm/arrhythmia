@@ -26,10 +26,10 @@
     {
       "name": "Rings",
       "file": "rings.dse",
-      "sha256": "968ceaf4169f73054b95ad91151e154ecc44d22105aeb10eec9e567415611884",
+      "sha256": "c264bad645c457ae8cf3e4670eca3063ab2044e61c72d1070f064b9506ef1849",
       "size": 15347,
       "kind": 5,
-      "version": "1.2.1",
+      "version": "1.2.2",
       "author": "km",
       "licence": "MIT",
       "status": "official"
