@@ -58,6 +58,7 @@ a.button { padding:8px 16px; border-radius:6px; border:1px solid var(--accent); 
 .chip small { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
 .chip b { font-weight:600; }
 .chip.ok b { color:var(--ok); } .chip.warn b { color:var(--warn); } .chip.bad b { color:var(--bad); } .chip.busy b { color:var(--accent); }
+.mode { flex-wrap:wrap; gap:8px 18px; } .mode label { display:flex; align-items:center; gap:6px; cursor:pointer; }
 details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted); }
 #log { max-height:200px; overflow:auto; font:12px/1.4 ui-monospace, monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
 </style>
@@ -70,9 +71,14 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 
 <div data-step="1">
 <h2>Get the Novation firmware</h2>
+<div class="row mode" role="radiogroup" aria-label="What to install">
+<label><input type="radio" name="mode" value="arr" checked> Install Arrhythmia</label>
+<label><input type="radio" name="mode" value="stock"> Go back to the Novation firmware</label>
+</div>
 <p id="fw-on" class="ok" hidden>Arrhythmia <span class="ver"></span> is already on the unit.</p>
 <div id="fw-get">
-<p>Arrhythmia is made from the Novation firmware 2.0.1. Download it, then select the downloaded file.</p>
+<p id="get-arr">Arrhythmia is made from the Novation firmware 2.0.1. Download it, then select the downloaded file.</p>
+<p id="get-stock" hidden>The Novation firmware 2.0.1 replaces Arrhythmia on the unit. Download it, then select the downloaded file. The samples, projects and files on the card stay.</p>
 <div class="row"><span class="num">1</span><a class="button" id="download" href="https://components.novationmusic.com/api/v2/firmwares/169/file">Download the Novation firmware</a></div>
 <div class="row"><span class="num">2</span><button id="pick">Select the downloaded file</button><input type="file" id="stock" accept=".syx" hidden><span id="picked" class="sub"></span></div>
 </div>
@@ -88,8 +94,8 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 </div>
 
 <div data-step="3" hidden>
-<h2>Install the firmware</h2>
-<p class="ok" id="inst-on" hidden>Arrhythmia <span class="ver"></span> is already on the unit.</p>
+<h2 id="inst-h">Install the firmware</h2>
+<p class="ok" id="inst-on" hidden></p>
 <div id="inst-how">
 <p>Select <b>Install</b>. When <b>Play</b> flashes on the unit, press <b>Play</b>. The unit then installs the firmware: it goes dark for about 10 seconds and starts with the new firmware. Keep this tab open.</p>
 <div class="row"><button id="install" class="primary" disabled>Install</button></div>
@@ -121,6 +127,11 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 
 <div data-step="7" hidden>
 <h2>Done</h2>
+<div id="done-stock" hidden>
+<p>The unit runs the Novation firmware 2.0.1. Novation Components works with the unit as before.</p>
+<p class="sub">To install Arrhythmia again, open this setup again.</p>
+</div>
+<div id="done-arr">
 <ol><li>Turn the unit off and on.</li><li>Select <b>Track 8</b> and play the pads.</li></ol>
 <p class="sub">To change an engine later, open this setup again.</p>
 <h3>What next</h3>
@@ -128,6 +139,7 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 <li><a id="notes-link" href="https://github.com/llcoolkm/arrhythmia/releases" target="_blank" rel="noopener">Release notes</a>: what is new in this release.</li>
 <li><a href="https://www.youtube.com/playlist?list=PLQVRoCHdUDQI" target="_blank" rel="noopener">Films</a>: the engines and the modules on the unit.</li>
 </ul>
+</div>
 </div>
 
 <p id="need" class="warn" hidden></p>
@@ -149,16 +161,20 @@ let lastLog = '';
 const log = s => { if (s === lastLog) return; lastLog = s; $('log').textContent += s + '\n'; };   // a repeated line once
 let CR, ML, LL, CRE3USB, release, fwLabel, version = '';
 const S = { step: 1, busy: false, access: null, crs: null, mls: null, actions: null, ctx: { pending: null },
-            app: null, bootOk: false, fwDone: false, payload: null, catalogue: new Map(), snapshot: null, read: { engines: false, modules: false } };
+            app: null, bootOk: false, fwDone: false, payload: null, mode: 'arr', file: null, catalogue: new Map(), snapshot: null, read: { engines: false, modules: false } };
 const choice = new Map();   // step 6: `${type}:${selector}` -> 'samples' or an engine file
 let nonce = crypto.getRandomValues(new Uint16Array(1))[0] & 0x3FFF;
 
 function status(s, cls) { $('status').textContent = s; $('status').className = cls || ''; }
 function note(s, cls) { $('note').replaceChildren(); if (s) $('note').appendChild(el('p', s, cls || '')); }
 const current = () => S.bootOk && S.app === fwLabel;
+// mode 'stock': go back to the Novation firmware (steps 1 to 3, then done as step 4); target() is the build the install step installs
+const stockMode = () => S.mode === 'stock';
+const target = () => stockMode() ? CR.STOCK_LABEL : fwLabel;
+const onTarget = () => S.bootOk && S.app === target();
 // Is a Circuit Rhythm port there now? Chrome updates the port state when the cable or the power goes.
 const present = () => !!S.access && [...S.access.inputs.values()].some(p => /circuit rhythm/i.test(p.name) && p.state === 'connected');
-const arrhythmia = () => current() || S.fwDone;
+const arrhythmia = () => current() || (S.fwDone && !stockMode());
 const canCard = () => present() && arrhythmia();
 // What the step needs before its action can run; '' when nothing is missing.
 function need() {
@@ -170,34 +186,39 @@ function need() {
 }
 function draw() {
   for (const d of document.querySelectorAll('[data-step]')) d.hidden = +d.dataset.step !== S.step;
-  $('stepno').textContent = `Step ${S.step} of 7`;
+  $('stepno').textContent = stockMode() ? `Step ${S.step === 7 ? 4 : S.step} of 4` : `Step ${S.step} of 7`;
   if (S.step === 4 || S.step === 5) listItems();
   for (const v of document.querySelectorAll('.ver')) v.textContent = version;
   $('connect').disabled = S.busy;
   $('install').disabled = S.busy || !S.payload || S.fwDone || !present() || !S.bootOk;
+  for (const r of document.querySelectorAll('input[name=mode]')) { r.disabled = S.busy; r.checked = r.value === S.mode; }
+  $('get-arr').hidden = stockMode(); $('get-stock').hidden = !stockMode();
+  $('inst-h').textContent = stockMode() ? 'Install the Novation firmware' : 'Install the firmware';
+  $('inst-on').textContent = stockMode() ? 'The unit already runs the Novation firmware.' : `Arrhythmia ${version} is already on the unit.`;
+  $('done-stock').hidden = !stockMode(); $('done-arr').hidden = stockMode();
   $('install').textContent = S.fwDone ? 'Installed' : 'Install';
   $('stock').disabled = S.busy; $('pick').disabled = S.busy;
   drawItems();
   for (const kind of ['engines', 'modules']) { const b = $(`load-${kind}`), r = S.read[kind], n = toLoad(kind).length;
     b.textContent = !r ? 'Read the card' : n ? `Load ${n} ${n === 1 ? kind.slice(0, -1) : kind}` : 'All up to date';
     b.disabled = S.busy || (!!r && !n) || !canCard(); }
-  const why = need(); $('need').textContent = why; $('need').hidden = !why || S.step === 3 && (S.fwDone || current());
-  $('fw-on').hidden = !current(); $('fw-get').hidden = current();
+  const why = need(); $('need').textContent = why; $('need').hidden = !why || S.step === 3 && (S.fwDone || onTarget());
+  $('fw-on').hidden = !current() || stockMode(); $('fw-get').hidden = current() && !stockMode();
   $('conn-on').hidden = !S.bootOk; $('conn-how').hidden = $('conn-row').hidden = S.bootOk;
-  const already = current() && !S.fwDone;
+  const already = onTarget() && !S.fwDone;
   $('inst-on').hidden = !already; $('inst-how').hidden = already;
   $('back').disabled = S.busy || S.step === 1;
   $('next').hidden = S.step === 7;
   $('next').textContent = S.step === 6 ? 'Save and continue' : 'Next';
-  $('next').disabled = S.busy || (S.step === 2 && !S.bootOk) || (S.step === 3 && !S.fwDone && !current()) ||
+  $('next').disabled = S.busy || (S.step === 2 && !S.bootOk) || (S.step === 3 && !S.fwDone && !onTarget()) ||
     (S.step === 5 && !S.snapshot && !canCard()) || (S.step === 6 && choice.size > 0 && !canCard());
   for (const e of document.querySelectorAll('#packgrid button, #packpick select')) e.disabled = S.busy || e.dataset.off === '1' || !canCard();
   const open = present() && !!((S.crs && S.crs.link && !S.crs.link.err) || (S.mls && S.mls.link && !S.mls.link.err) || S.app != null);
   const chip = (k, v, c) => { const d = el('div', '', 'chip ' + c); d.append(el('small', k), el('b', v)); return d; };
   $('chips').replaceChildren(
     chip('Unit', open ? 'Connected' : 'Not connected', open ? 'ok' : 'bad'),
-    chip('Firmware', S.app == null ? '-' : current() || S.fwDone ? `Arrhythmia ${version}` : S.app === CR?.STOCK_LABEL ? 'Novation' : `Build ${S.app}`,
-         S.app == null ? '' : current() || S.fwDone ? 'ok' : 'warn'),
+    chip('Firmware', S.app == null ? '-' : S.app === fwLabel ? `Arrhythmia ${version}` : S.app === CR?.STOCK_LABEL ? 'Novation' : `Build ${S.app}`,
+         S.app == null ? '' : S.app === target() ? 'ok' : 'warn'),
     chip('Card', S.snapshot ? 'Read' : '-', S.snapshot ? 'ok' : ''),
     chip('Job', S.busy ? 'Busy: wait' : S.ctx.pending ? 'Unknown result' : 'Idle', S.busy ? 'busy' : S.ctx.pending ? 'warn' : ''));
 }
@@ -249,7 +270,9 @@ async function connect(quiet) {   // quiet: the check when the page opens; it sh
     S.app = v.app.build; S.bootOk = v.boot.build === 4799;
     log(`unit: bootloader ${v.boot.build}, application ${v.app.build}`);
     if (!S.bootOk) tell(`Bootloader ${v.boot.build}: this setup supports the Circuit Rhythm with bootloader 4799 only.`, 'bad');
-    else if (S.step === 2 && !current() && !S.payload) tell(`${S.app === CR.STOCK_LABEL ? 'The unit runs the Novation firmware.' : `The unit runs build ${S.app}.`} It needs Arrhythmia ${version}: select Back, and get the Novation firmware file first.`, 'warn');
+    else if (S.step === 2 && !onTarget() && !S.payload) tell(stockMode()
+      ? `The unit runs ${S.app === fwLabel ? `Arrhythmia ${version}` : `build ${S.app}`}. To go back, select Back, and get the Novation firmware file first.`
+      : `${S.app === CR.STOCK_LABEL ? 'The unit runs the Novation firmware.' : `The unit runs build ${S.app}.`} It needs Arrhythmia ${version}: select Back, and get the Novation firmware file first.`, 'warn');
   } catch (e) { tell(e.message, 'bad'); log(e.message); }
   finally { busy(false); }
 }
@@ -266,16 +289,25 @@ $('pick').onclick = async () => {
 };
 $('stock').onchange = () => takeStock($('stock').files[0]);
 async function takeStock(f) {
-  S.payload = null; note(''); $('picked').textContent = f ? f.name : '';
-  if (!f) { draw(); return; }
+  S.file = null; $('picked').textContent = f ? f.name : '';
+  if (f) S.file = new Uint8Array(await f.arrayBuffer());
+  makePayload();
+}
+// The payload of the mode: Arrhythmia patched from the file, or the file itself (back to stock, checkStock of index.html).
+function makePayload() {
+  S.payload = null; note('');
+  if (!S.file) { draw(); return; }
   try {
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    CR.checkStock(release, bytes);
-    S.payload = CR.applyRelease(release, bytes, 'firmware');
+    const p = CR.checkStock(release, S.file);
+    S.payload = stockMode() ? p : CR.applyRelease(release, S.file, 'firmware');
     note('File OK. Select Next.', 'ok');
   } catch (e) { note('This is not the Novation firmware 2.0.1 file. Download it with button 1.', 'bad'); log(e.message); }
   draw();
 }
+for (const r of document.querySelectorAll('input[name=mode]')) r.onchange = () => {
+  if (S.busy || !r.checked) return;
+  S.mode = r.value; S.fwDone = false; makePayload();
+};
 let countdown = null;
 function prompt(on, ms) {
   clearInterval(countdown); const p = $('prompt');
@@ -300,9 +332,9 @@ $('install').onclick = async () => {
       if (k !== 'progress') log(`${k} ${d ? JSON.stringify(d).slice(0, 120) : ''}`);
       draw();
     } });
-    $('bar').value = 1; S.app = r.label; S.fwDone = r.label === fwLabel;
+    $('bar').value = 1; S.app = r.label; S.fwDone = r.label === target();
     status(S.fwDone ? 'Firmware installed.' : `The unit reports build ${r.label}.`, S.fwDone ? 'ok' : 'bad');
-    if (S.fwDone) note('The firmware is installed. Select Next.', 'ok');
+    if (S.fwDone) note(stockMode() ? 'The Novation firmware is installed. Select Next.' : 'The firmware is installed. Select Next.', 'ok');
   } catch (e) {
     prompt(false);
     note(`${e.message}${e.untouched ? ' The installed firmware is untouched.' : ''} Then select Install again.`, e.kind === 'unknown' ? 'warn' : 'bad');
@@ -569,13 +601,13 @@ async function saveSounds() {
   status('Engine choices saved.', 'ok'); return true;
 }
 
-// ---- navigation: 1 file, 2 connect, 3 install, 4 engines, 5 modules, 6 engine per pack, 7 done
+// ---- navigation: 1 file, 2 connect, 3 install, 4 engines, 5 modules, 6 engine per pack, 7 done (back to stock: 1, 2, 3, 7)
 $('next').onclick = async () => {
   if (S.busy) return;
   if (S.step === 5) return goSounds();
   if (S.step === 1) S.step = 2;
-  else if (S.step === 2) { if (current() || S.payload) S.step = 3; else { S.step = 1; note(`The unit needs Arrhythmia ${version}. Download and select the Novation firmware file.`, 'warn'); draw(); return; } }
-  else if (S.step === 3) S.step = 4;
+  else if (S.step === 2) { if (onTarget() || S.payload) S.step = 3; else { S.step = 1; note(stockMode() ? 'Download and select the Novation firmware file.' : `The unit needs Arrhythmia ${version}. Download and select the Novation firmware file.`, 'warn'); draw(); return; } }
+  else if (S.step === 3) S.step = stockMode() ? 7 : 4;
   else if (S.step === 4) S.step = 5;
   else if (S.step === 6) { S.hold = true; busy(true); const ok = await saveSounds(); S.hold = false; busy(false); if (!ok) return; S.step = 7; }
   note('');
@@ -583,7 +615,7 @@ $('next').onclick = async () => {
 };
 $('back').onclick = () => {
   if (S.busy || S.step === 1) return;
-  S.step--;
+  S.step = stockMode() && S.step === 7 ? 3 : S.step - 1;
   if (S.step === 6) sounds(); else note('');
   draw();
 };

@@ -176,6 +176,8 @@ The web page refuses such an installation.
 
 Send the unmodified official 5706 `.syx` with the same procedure as the Arrhythmia installation:
 
+* **Setup page:** in step 1 of <https://llcoolkm.github.io/arrhythmia/web/setup.html>, select **Go back to the Novation
+  firmware**. Then select the file, connect the unit and select **Install**.
 * **Installer page:** click **Back to stock**.
 * **Linux command line:** use `tools/flash.py` as in [Install from the Linux command line](#install-from-the-linux-command-line),
   with the official file and `--expect-sha256 11d604a6b6bef0d41378da03718658c7fe9c959ac24e7fef6563796b9932afaf`.
