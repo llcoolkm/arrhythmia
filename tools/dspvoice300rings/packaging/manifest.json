@@ -1,0 +1,193 @@
+{
+ "format": "fm20-cre3-manifest/1",
+ "schema_note": "the FM 2.0 packager schema (tools/dspvoice300fm/packaging/cre3pack.py), used unchanged for the resonator engine",
+ "status": "CANDIDATE_MANIFEST_NOT_A_RELEASE",
+ "authority": "frozen revision 9 engines-dev.md (header, checks 1..17, metadata); the resonator controls design (records)",
+ "header": {
+  "format_minor": 0,
+  "platform_id": 1,
+  "queue_abi": "0x300",
+  "engine_class": 5,
+  "engine_version": "0x80010202",
+  "capabilities": "0x1",
+  "host_needs": "0x0",
+  "wanted_sources": "0x10FFF",
+  "lanes": 4,
+  "k": 4,
+  "sound_slots": 9,
+  "flags": 0,
+  "release_tail": 15669,
+  "declared_cycles": 0,
+  "memory_claims": "0x07"
+ },
+ "header_notes": {
+  "engine_class": "5, the resonator class of the lane brief",
+  "engine_version": "informational only, marked form: bit 31 set, major 1, minor 2, patch 2 (1.2.2: issue 247, modal decay at the Rings rate (it was half), modal gains raised to keep the level; 1.2.1: issue 208, output level 8.00 dB lower; 1.2.0: issue 180, the model and exciter as nine sounds, a model per step; includes 1.1.0, the issue 159 fixes, and 1.0.1, per-model level make-up)",
+  "wanted_sources": "sources 0..11 (8: the sound slot) and the bank word 16",
+  "memory_claims": "windows 0..2 (0x07), the platform 1 grant (WP6)",
+  "declared_cycles": "0 until physically qualified; never inferred",
+  "release_tail": "15669 blocks, the firmware default; the engine forces the end at 15661 (RELEASE_FORCE)",
+  "sound_slots": "9: model x exciter (slot = 3 model + exciter), on page 2 of the Sample view (the choices use page 1)"
+ },
+ "table_descriptors": [],
+ "controls": [
+  {
+   "hex": "063cd08053000000",
+   "note": "kind 6 identity, settings key 0x5380D03C"
+  },
+  {
+   "hex": "0500404040404040",
+   "note": "kind 5 defaults 0..5: structure, brightness, damping, position, release, velocity 64"
+  },
+  {
+   "hex": "0506402400004040",
+   "note": "kind 5 defaults 6..11: tone 64, drone 36, 0 (source 8, the sound slot: kind 1 gives its default), vibrato 0, rate 64, drive 64"
+  },
+  {
+   "hex": "1210000204033300",
+   "note": "kind 2 model: Sample view page 1, bank 16 bits 1..0, 4 pads (modal, sympathetic, string, sound), default 3 (sound), yellow"
+  },
+  {
+   "hex": "1210020204034440",
+   "note": "kind 2 exciter: bank 16 bits 3..2, 4 pads (auto, strike, pluck, sound), default 3 (sound), new row, green"
+  },
+  {
+   "hex": "1108000009005500",
+   "note": "kind 1 sounds: surface 1, source 8, 9 slots, default 0 (Modal auto), cyan; page 2 (the choices use page 1)"
+  }
+ ],
+ "metadata": {
+  "name": "Resonator",
+  "author": "km",
+  "licence": "MIT",
+  "description": "Four-voice resonator for track 8: modal, sympathetic and string models, nine sounds (model x exciter).",
+  "source_labels": {
+   "0": "Structure",
+   "1": "Brightness",
+   "2": "Damping",
+   "3": "Position",
+   "4": "Release",
+   "5": "Velocity",
+   "6": "Tone",
+   "7": "Drone",
+   "8": "Sound",
+   "9": "Vibrato",
+   "10": "Rate",
+   "11": "Drive"
+  },
+  "source_details": {
+   "0": {
+    "live": 1,
+    "default": 64
+   },
+   "1": {
+    "live": 1,
+    "default": 64
+   },
+   "2": {
+    "live": 1,
+    "default": 64
+   },
+   "3": {
+    "live": 1,
+    "default": 64
+   },
+   "4": {
+    "live": 1,
+    "default": 64
+   },
+   "5": {
+    "live": 0,
+    "default": 64
+   },
+   "6": {
+    "live": 0,
+    "default": 64
+   },
+   "7": {
+    "live": 1,
+    "default": 36
+   },
+   "8": {
+    "live": 0,
+    "default": 0
+   },
+   "9": {
+    "live": 1,
+    "default": 0
+   },
+   "10": {
+    "live": 1,
+    "default": 64
+   },
+   "11": {
+    "live": 1,
+    "default": 64
+   }
+  },
+  "control_labels": {
+   "0": "Identity",
+   "1": "Dflt 0-5",
+   "2": "Dflt 6-11",
+   "3": "Model",
+   "4": "Exciter",
+   "5": "Sounds"
+  },
+  "measurements": [],
+  "sound_names": {
+   "0": "Modal auto",
+   "1": "Modal strike",
+   "2": "Modal pluck",
+   "3": "Symp auto",
+   "4": "Symp strike",
+   "5": "Symp pluck",
+   "6": "Str auto",
+   "7": "Str strike",
+   "8": "Str pluck"
+  }
+ },
+ "usb_notes": "USB staging overlay as FM 2.0 WP5 (H + 3n <= 15,360): replaces the whole metadata. Kept: the candidate name, author, licence, the twelve source labels, the six control labels and the build tag. Dropped: the description and source details (all optional). Kept from 1.2.0: the sound names (nine, model x exciter; Symp is sympathetic, Str is string, for the 12-character limit). Release files: the build tag commit is zero (no private source hash in a published file; the assembler identity stays).",
+ "usb": {
+  "replace": true,
+  "name": "Rings",
+  "author": "km",
+  "licence": "MIT",
+  "description": "Rings, 4 voices, 9 sounds",
+  "source_labels": {
+   "0": "Structure",
+   "1": "Brightness",
+   "2": "Damping",
+   "3": "Position",
+   "4": "Release",
+   "5": "Velocity",
+   "6": "Tone",
+   "7": "Drone",
+   "8": "Sound",
+   "9": "Vibrato",
+   "10": "Rate",
+   "11": "Drive"
+  },
+  "control_labels": {
+   "0": "Identity",
+   "1": "Dflt 0-5",
+   "2": "Dflt 6-11",
+   "3": "Model",
+   "4": "Exciter",
+   "5": "Sounds"
+  },
+  "build": {
+   "assembler": "dspasm e1dc1fad"
+  },
+  "sound_names": {
+   "0": "Modal auto",
+   "1": "Modal strike",
+   "2": "Modal pluck",
+   "3": "Symp auto",
+   "4": "Symp strike",
+   "5": "Symp pluck",
+   "6": "Str auto",
+   "7": "Str strike",
+   "8": "Str pluck"
+  }
+ }
+}

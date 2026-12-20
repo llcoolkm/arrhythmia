@@ -1,0 +1,34 @@
+{
+ "assembler_sha256": "e1dc1fadf1b21bece7237a95d18416f215cca5289e84d08fb714edfb376ca769",
+ "engine": "FM",
+ "files": {
+  "tests/test_dspvoice300fm_source.py": "ec3091f0e9c2c5d27704ba27a75d1e7129b08567158c1e516dc9463ba0788593",
+  "tools/dspvoice/assemble_guarded.py": "a9b40ba8b00783f4517bdb31e652fc7b493933a0e05ccef182292f5c9bbba7c3",
+  "tools/dspvoice300fm/assembler.py": "85b5e89069f98eebceddd13abcfb2e9989e5b230e0429614283c945fb75129bb",
+  "tools/dspvoice300fm/build.py": "becfdc8f6614ecdec7a9ca79d78a1568b749ac5dc18fbf2deb34f679f16a7dc7",
+  "tools/dspvoice300fm/engine.asm": "8ce4caa4d9c8f25f4550d6337765f6c355ea224424d4172a38b080eb6820a462",
+  "tools/dspvoice300fm/packaging/cre3pack.py": "6d20c777436928429cc28cfd56f071e4f6a35e6f704cfbe545bee889339d5010",
+  "tools/dspvoice300fm/packaging/usbfit.py": "e4388b95218523b7a4955992f9fcf6040fb2b49068c2df0da037b00d220c6f58",
+  "tools/dspvoice300fm/record.py": "aa300e3970418748e37df1489b69e26f417b636ad0913cceb44c099f6ae98071",
+  "tools/dspvoice300fm/release_bank.py": "9a895f5064c0d5aea1ac49af469ab852f606109468203111ce575eda5b336522",
+  "tools/dspvoice300fm/sounds.py": "71ac6c7f53d92ad4351748b3b493419a9e4c1962f79c9459077b627397d28017",
+  "tools/dspvoice300fm/store.py": "7e65a9b0c37d7663def75ec188e94e1279c56f4feb1ed4b0e0a317399186458b",
+  "tools/dspvoice300fm/tables.py": "ba6dad14bf52a6fe66616f31709ee9e4332db85c606208dad940558dd31f27af"
+ },
+ "format": "arrhythmia-engine-source/1",
+ "import_paths": [
+  "tools",
+  "tools/dspvoice300fm/packaging"
+ ],
+ "python_packages": [],
+ "released": {
+  "body_crc32": "c1aec46d",
+  "file": "web/engines/fm.dse",
+  "header_bytes": 1372,
+  "sha256": "6d83414f68218cba2c271a97bb8ea857b114cbb957c4df4f589e1d6250522ce9",
+  "shim_crc32": "b06fc4d4",
+  "shim_sha256": "5985d59024afb8022503cce7e9dd9b1c2ce1bda8eaafa0847154c4f527cf6afb",
+  "size": 25600
+ },
+ "version": "3.0.1"
+}

@@ -229,6 +229,35 @@ PUBLIC_DSPVOICE207LIVE = ("tools/dspvoice207live/build.py", "tools/dspvoice207li
                          "tools/dspvoice207live/live.asm", "tools/dspvoice207live/README.md",
                          "tools/dspvoice207live/NOTICE.md", "tools/dspvoice207live/source-manifest.json",
                          "tests/test_dspvoice207live_source.py")
+# DSP source of the four released engines (issue 269): per engine the files that build the released body (assembly,
+# table generators, label assembler, build script), the packaging files where they rebuild the whole released file
+# (Rings, 303), a README, the licence notice, a source manifest and the source test. The shim words are taken from the
+# released file; the shim source stays private with tools/dsp/. The FM packaging manifest and release maker stay
+# private (candidate history); FM cre3pack.py and usbfit.py are published because the Rings build imports them.
+# tools/dspvoice300formant100/ holds the Formant 1.0.0 assembly and tables as released (tools/dspvoice300formant/ has
+# moved on). The guarded wrapper is the assembler path of all four.
+PUBLIC_ENGINE_SHARED = ("tools/dspvoice/assemble_guarded.py",)
+PUBLIC_ENGINE_FM = ("tools/dspvoice300fm/engine.asm", "tools/dspvoice300fm/build.py", "tools/dspvoice300fm/assembler.py",
+                    "tools/dspvoice300fm/tables.py", "tools/dspvoice300fm/record.py", "tools/dspvoice300fm/store.py",
+                    "tools/dspvoice300fm/sounds.py", "tools/dspvoice300fm/release_bank.py",
+                    "tools/dspvoice300fm/packaging/cre3pack.py", "tools/dspvoice300fm/packaging/usbfit.py",
+                    "tools/dspvoice300fm/readme-public.md", "tools/dspvoice300fm/notice-public.md",
+                    "tools/dspvoice300fm/source-manifest-public.json", "tests/test_dspvoice300fm_source.py")
+PUBLIC_ENGINE_FORMANT = ("tools/dspvoice300formant100/engine.asm", "tools/dspvoice300formant100/build.py",
+                         "tools/dspvoice300formant100/assembler.py", "tools/dspvoice300formant100/tables.py",
+                         "tools/dspvoice300formant100/README.md", "tools/dspvoice300formant100/NOTICE.md",
+                         "tools/dspvoice300formant100/source-manifest.json", "tests/test_dspvoice300formant100_source.py")
+PUBLIC_ENGINE_RINGS = ("tools/dspvoice300rings/engine.asm", "tools/dspvoice300rings/build.py",
+                       "tools/dspvoice300rings/assembler.py", "tools/dspvoice300rings/tables.py",
+                       "tools/dspvoice300rings/layout.py", "tools/dspvoice300rings/packaging/manifest.json",
+                       "tools/dspvoice300rings/README.md", "tools/dspvoice300rings/notice-public.md",
+                       "tools/dspvoice300rings/source-manifest.json", "tests/test_dspvoice300rings_source.py")
+PUBLIC_ENGINE_303 = ("tools/dspvoice303/engine.asm", "tools/dspvoice303/build.py", "tools/dspvoice303/assembler.py",
+                     "tools/dspvoice303/tables.py", "tools/dspvoice303/packaging/cre3pack.py",
+                     "tools/dspvoice303/packaging/manifest.json", "tools/dspvoice303/readme-public.md",
+                     "tools/dspvoice303/notice-public.md", "tools/dspvoice303/source-manifest-public.json",
+                     "tests/test_dspvoice303_source.py")
+PUBLIC_ENGINE_SOURCE = PUBLIC_ENGINE_SHARED + PUBLIC_ENGINE_FM + PUBLIC_ENGINE_FORMANT + PUBLIC_ENGINE_RINGS + PUBLIC_ENGINE_303
 PUBLIC_REL030_REBUILD = ("tools/rel030release/README.md", "tools/rel030release/source-manifest.json",
                         "tools/rel030release/test_release.py", "tools/rel030release/update_manifest.py")
 PUBLIC_RELEASE = ("release/devkit-tm-6013.json", "release/v0.1.0.json", "release/v0.1.1.json", "release/v0.2.0.json", "release/v0.2.1.json", "release/v0.2.2.json", "release/v0.3.0.json", "release/v0.3.1.json", "release/v0.3.2.json", "release/v0.3.3.json", "web/index.html", "web/modules.html", "web/bank.html", "web/loader.html", "web/module-assets.json", "web/engines/index.json", ".github/workflows/community-engine-check.yml", ".github/CODEOWNERS", "web/export.html")
@@ -236,10 +265,20 @@ ALLOW = (("LICENSE", "RELEASE-NOTES-0.1.0.md", "RELEASE-NOTES-0.1.1.md", "RELEAS
           "RELEASE-NOTES-0.2.2.md", "RELEASE-NOTES-0.3.0.md", "RELEASE-NOTES-0.3.1.md", "RELEASE-NOTES-0.3.2.md",
           "RELEASE-NOTES-0.3.3.md") + PUBLIC_TOOLS + PUBLIC_SRC + PUBLIC_RELEASE
          + PUBLIC_DOCS + PUBLIC_DEV_DOCS + PUBLIC_TESTS + PUBLIC_DSPVOICE + PUBLIC_DSPVOICE206 + PUBLIC_DSPVOICE207 + PUBLIC_DSPVOICE207RC
-         + PUBLIC_DSPVOICE207REL + PUBLIC_DSPVOICE207M4 + PUBLIC_DSPVOICE207LIVE + PUBLIC_REL030_REBUILD)
+         + PUBLIC_DSPVOICE207REL + PUBLIC_DSPVOICE207M4 + PUBLIC_DSPVOICE207LIVE + PUBLIC_REL030_REBUILD
+         + PUBLIC_ENGINE_SOURCE)
 # Allow-listed files published under another name (source path -> published path). The public README is
 # docs/user/README.md, published at the export root; this repo's own root README.md is private (DENY_PATHS).
-PUBLISH_AS = {"docs/user/README.md": "README.md"}
+# An engine source directory whose README, NOTICE or source manifest is a private working document publishes a curated
+# file under that name instead (issue 269).
+PUBLISH_AS = {"docs/user/README.md": "README.md",
+              "tools/dspvoice300fm/readme-public.md": "tools/dspvoice300fm/README.md",
+              "tools/dspvoice300fm/notice-public.md": "tools/dspvoice300fm/NOTICE.md",
+              "tools/dspvoice300fm/source-manifest-public.json": "tools/dspvoice300fm/source-manifest.json",
+              "tools/dspvoice300rings/notice-public.md": "tools/dspvoice300rings/NOTICE.md",
+              "tools/dspvoice303/readme-public.md": "tools/dspvoice303/README.md",
+              "tools/dspvoice303/notice-public.md": "tools/dspvoice303/NOTICE.md",
+              "tools/dspvoice303/source-manifest-public.json": "tools/dspvoice303/source-manifest.json"}
 OPT_IN = ("docs/", "tests/", "tools/", "patches/", "release/", "web/", "modules/")   # opt-in by named file only
 # Left out without a finding (they were once inside allow-listed directories; listing one by name refuses). Every EXCLUDE entry should also be in DENY_PATHS,
 # so that dropping it from EXCLUDE refuses the export instead of publishing it. Public-maps review (2026-10-19):
@@ -255,7 +294,6 @@ EXCLUDE = ("docs/nor-backup.md", "docs/co" "dex-brief.md", "docs/release-plan.md
            "patches/src/devkit_clock.c", "patches/src/lightshow.c", "patches/src/heapdiag.c",
            "patches/src/flashdump.c",
            # Local build variants and support tools stay outside the export.
-           "tools/dspvoice/assemble_guarded.py",
            "patches/src/noplay.c", "tools/core0_bench_profile.py", "tools/core0_benchstack.py",
            "tools/core0_telem.py", "tools/core0_meter_read.py", "tools/rc_build.py")
 # Never exported: an allow-listed path that is not excluded but matches DENY_PATHS refuses the whole export.

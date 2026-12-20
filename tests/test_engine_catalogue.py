@@ -57,7 +57,7 @@ class Catalogue(unittest.TestCase):
         value=json.loads((ROOT/'web/engines/index.json').read_text())
         rows=cat.validate_catalogue(value)
         self.assertEqual([(r['name'],r['file'],r['kind'],r['version']) for r in rows],
-                         [('FM','fm.dse',1,'3.0.1'),('Formant','formant.dse',6,'1.0.0'),('Rings','rings.dse',5,'1.2.1'),('303','303.dse',3,'1.0.0')])
+                         [('FM','fm.dse',1,'3.0.1'),('Formant','formant.dse',6,'1.0.0'),('Rings','rings.dse',5,'1.2.2'),('303','303.dse',3,'1.0.0')])
         self.assertTrue(all(2!=r['kind'] for r in rows))     # kind 2 is reserved
         for row in rows:
             self.assertEqual((row['author'] if row['file']!='303.dse' else 'km',row['licence'],row['status']),('km','MIT','official'))

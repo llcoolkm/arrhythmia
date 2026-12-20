@@ -1,0 +1,32 @@
+{
+ "assembler_sha256": "e1dc1fadf1b21bece7237a95d18416f215cca5289e84d08fb714edfb376ca769",
+ "engine": "303",
+ "files": {
+  "tests/test_dspvoice303_source.py": "8fd620832f6270826ca0499f76bbd2ecb610a852789a527c8180cf8ea4e40ecf",
+  "tools/dspvoice/assemble_guarded.py": "a9b40ba8b00783f4517bdb31e652fc7b493933a0e05ccef182292f5c9bbba7c3",
+  "tools/dspvoice303/assembler.py": "70d837ecf062a8e1d701f66de4186a6c05263e9d39e11752956186a4866999cb",
+  "tools/dspvoice303/build.py": "735fa7e52020bfb40f76e2b83fe6733fbd441ebb395894019ba79f96a15e4771",
+  "tools/dspvoice303/engine.asm": "880c9f6e83a67c96f4705393751c3126a63e15f74d29324c80c40de4544ec72f",
+  "tools/dspvoice303/packaging/cre3pack.py": "2bbac7d0c8114617a31d2dd9bcd62c73ecbd3926b66b234ea4cbaf3b5b70329d",
+  "tools/dspvoice303/packaging/manifest.json": "2b0f5302c266c723b5b29d653a7179b58d662481ea7f06caa4a2d25e7e5e9b11",
+  "tools/dspvoice303/tables.py": "01102fbfc08d99ca4678ef381cdddb089851b543a7b30af059bc270987edb8d6"
+ },
+ "format": "arrhythmia-engine-source/1",
+ "import_paths": [
+  "tools",
+  "tools/dspvoice303/packaging"
+ ],
+ "python_packages": [
+  "numpy"
+ ],
+ "released": {
+  "body_crc32": "1441440d",
+  "file": "web/engines/303.dse",
+  "header_bytes": 832,
+  "sha256": "d3049668c2c92ff8123ea0dd04fbcca76280d5fb52b36460f84dba5df83ae93a",
+  "shim_crc32": "b06fc4d4",
+  "shim_sha256": "5985d59024afb8022503cce7e9dd9b1c2ce1bda8eaafa0847154c4f527cf6afb",
+  "size": 14893
+ },
+ "version": "1.0.0"
+}

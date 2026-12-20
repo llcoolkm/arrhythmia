@@ -153,8 +153,15 @@ def test_codeowners_ships_with_checker_and_workflow_ownership():
 
 
 def test_publish_as():
-    """docs/user/README.md is published as the export's README.md; the private root README.md never is."""
-    assert ep.PUBLISH_AS == {"docs/user/README.md": "README.md"}
+    """docs/user/README.md is published as the export's README.md; the private root README.md never is. The other
+    entries publish a curated README, NOTICE or source manifest of an engine source directory under the usual name,
+    in the same directory, in place of a private file of that name (issue 269)."""
+    assert ep.PUBLISH_AS["docs/user/README.md"] == "README.md"
+    for source, dest in ep.PUBLISH_AS.items():
+        assert source in ep.ALLOW and dest not in ep.ALLOW, (source, dest)
+        if source != "docs/user/README.md":
+            assert source.startswith("tools/dspvoice") and Path(source).parent == Path(dest).parent, source
+            assert Path(dest).name in ("README.md", "NOTICE.md", "source-manifest.json"), dest
     assert ep.published("docs/user/README.md") == "README.md" and ep.published("LICENSE") == "LICENSE"
     assert ep.denied("README.md") and not ep.allowed("README.md")
     with tempfile.TemporaryDirectory() as tmp:
@@ -819,8 +826,6 @@ def run_public_suite(ref):
     with tempfile.TemporaryDirectory(prefix="public-test-") as folder:
         tree = Path(folder) / "tree"
         files = ep.export(root, tree, ref=ref)
-        if (tree / ("tools/dspvoice/assemble_" + "guarded.py")).exists():
-            raise RuntimeError("the internal assembler wrapper entered the export")
         source_tests = (name for name in ep.ALLOW
                         if name.startswith("tests/test_dspvoice") and name.endswith(".py"))
         tests = (*ep.PUBLIC_TESTS, *source_tests)

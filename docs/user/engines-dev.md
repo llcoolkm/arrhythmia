@@ -459,6 +459,29 @@ python3 -I tools/engine_file.py inspect3 myeng.dse
 * Use a file name of 1 to 8 lowercase letters or digits, then `.dse`. Every path of the firmware accepts these
   names.
 
+### Source of the released engines
+
+The DSP source of each engine in `web/engines/` is in `tools/`:
+
+| Engine | Version | Source | Test |
+|---|---|---|---|
+| FM | 3.0.1 | [tools/dspvoice300fm](../../tools/dspvoice300fm/README.md) | `tests/test_dspvoice300fm_source.py` |
+| Formant | 1.0.0 | [tools/dspvoice300formant100](../../tools/dspvoice300formant100/README.md) | `tests/test_dspvoice300formant100_source.py` |
+| Rings | 1.2.2 | [tools/dspvoice300rings](../../tools/dspvoice300rings/README.md) | `tests/test_dspvoice300rings_source.py` |
+| 303 | 1.0.0 | [tools/dspvoice303](../../tools/dspvoice303/README.md) | `tests/test_dspvoice303_source.py` |
+
+* Each directory has the assembly (`engine.asm`), the table generators, the label assembler, the build script, a
+  README, the licence notice (`NOTICE.md`) and `source-manifest.json`. The manifest lists every file of the source
+  set with its SHA-256, and the SHA-256, size and body CRC-32 of the released file.
+* All four use the [pinned line assembler](../../tools/dspvoice/toolchain/README.md#dsp-line-assembler) through
+  `tools/dspvoice/assemble_guarded.py`. `build.py` refuses an assembler with another SHA-256.
+* `build.py --assembler DSPASM --pad 0 --out DIR` writes the engine words from P:0x2180 to
+  `DIR/origin-2184/engine.u24be`. For FM add `--bank store64`.
+* The test copies only the listed files and assembles the engine. With `--assembler DSPASM` it compares the result
+  with the released file: the engine words, the body CRC-32 and, for Rings and 303, the whole file.
+* Body words 0 to 383 are the shim image ([Body and shim block](#body-and-shim-block)). The shim source is not
+  published. The tests take the shim words from the released file and check their SHA-256 and CRC-32.
+
 ## Load and admission
 
 ### Selection and residency

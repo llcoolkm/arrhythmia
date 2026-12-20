@@ -179,9 +179,9 @@ try {
  for(let i=0;i<600;i++){if(await evaluate('document.querySelectorAll("#packs button:not(:disabled)").length===1'))break;await new Promise(r=>setTimeout(r,50));}
  assert.equal(await evaluate('document.querySelectorAll("#packs button").length'),32);
  assert.equal(await evaluate('document.querySelectorAll("#packs button:not(:disabled)").length'),1,JSON.stringify({status:await evaluate('document.getElementById("status").textContent'),log:await evaluate('document.getElementById("log").textContent'),errors}));
- assert.equal(await evaluate('window.__catalogueRequests'),2,'next card scan must retry the failed catalogue fetch');
+ assert.equal(await evaluate('window.__catalogueRequests'),fmFixture?3:2,'connect re-checks the catalogue for the unit build, and the card scan retries the failed download');
  if(fmFixture) {
-  assert.match(await evaluate('document.getElementById("engines").textContent'),/fm.dse.*HTTP 503/);
+  assert.doesNotMatch(await evaluate('document.getElementById("engines").textContent'),/HTTP 503/,'the scan after connect retried the failed download');
   assert.equal(await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length'),0);
  }
  assert.match(await evaluate('document.querySelectorAll("#packs button")[6].textContent'),/Å <img src=x>/);
@@ -270,7 +270,7 @@ try {
    assert.equal(await counted(),1+rest.length,'one write per missing engine');
   }
   assert.equal(await evaluate('document.getElementById("put-all").disabled'),true,'nothing left to put after a full install');
-  assert.equal(await evaluate('document.getElementById("put-all").textContent'),'Put engines on the card');
+  assert.equal(await evaluate('document.getElementById("put-all").textContent'),'All engines are on the card');
   assert.match(await evaluate('document.getElementById("engines").textContent'),/on the cardRemove/);
   await evaluate('window.confirm=()=>true');
   // Repaired header CRCs ensure budget/class failures exercise the shared checker.

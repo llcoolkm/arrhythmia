@@ -1,0 +1,214 @@
+{
+ "format": "303-cre3-manifest/1",
+ "status": "CANDIDATE_MANIFEST_NOT_A_RELEASE",
+ "authority": "engines-dev.md of release 0.3.2 (The engine file, Fixed header, Format version, Control records, Metadata records, Engine config in firmware 0.3.2, Check 17, Settings key, File size) and its public checker tools/engine_file.py check3",
+ "header": {
+  "format_minor": 2,
+  "engine_config": 128,
+  "platform_id": 1,
+  "queue_abi": "0x300",
+  "engine_class": 3,
+  "engine_version": "0x80010000",
+  "capabilities": "0x9",
+  "host_needs": "0x0",
+  "wanted_sources": "0x1F0FFF",
+  "lanes": 1,
+  "k": 4,
+  "sound_slots": 16,
+  "flags": 0,
+  "release_tail": 840,
+  "declared_cycles": 65626,
+  "memory_claims": "0x2"
+ },
+ "header_notes": {
+  "format_minor": "2: the file declares two step tool records (kind 7 on surface 1, check 24 of the format minor 2 design, 4.2) and so needs the firmware that reads minor 2. make_candidate.py also builds the same engine as format minor 1 (the two tool records dropped, labels renumbered), the file that firmware 0.3.2 / build 7400 and later admit",
+  "engine_config": "0x80: explicit controls, no FM chords; no config macro declaration (sources 9 to 11 are wanted for the kind 5 record and unused, so their knobs stay dark)",
+  "engine_class": "3, subtractive in the class table (not reserved, not experimental); the catalogue refuses a duplicate kind, so no other engine can ship as class 3 in web/engines/index.json",
+  "engine_version": "informational only, marked form: bit 31 set, major 1, minor 0, patch 0 (1.0.0, the first release of the 303 in 0.3.3)",
+  "capabilities": "CORE and VOICEMAP: ready header word 6 is the lane activity bitmap, written every normal block",
+  "host_needs": "none; the timerless preparation image is the matching shim (the meter twin and the release file set METER)",
+  "wanted_sources": "sources 0..11 (0..8 are used, 9..11 are named by the kind 5 record and unused), 16 (the transpose choice, bank A) and 17..20 (the four engine page knobs); not the bank word 21",
+  "lanes": "one lane: ready header word 5 is 0x401 (lanes 1, K 4)",
+  "release_tail": "840 blocks: the runner measured at most 834 blocks from RELEASE to silence for an accented note and 17 for a normal one; 840 covers the accented worst case (the runner fails the verdict above the declaration)",
+  "declared_cycles": "65,626 = E for a first trial (check 13 admits 1 to E). Emulator facts, not silicon: the worst block is 36,771 cycles in the cycles-worst scene of the runner; silicon at 1.03 to 1.45 times that is 37.9k to 53.3k cycles. No tag 0x60 (a measurement record is a unit measurement with a meter image build); the declaration is lowered only from a unit reading",
+  "memory_claims": "window 1 only (X:5000..5BFF): a request, not a grant"
+ },
+ "table_descriptors": [],
+ "controls": [
+  {
+   "hex": "06b1445337000000",
+   "label": "key",
+   "note": "kind 6 identity: settings key 0x375344B1 (new random, engine author value); bytes 5 and 6 (polyphony) are 0: the format allows polyphony for FM class 1 only"
+  },
+  {
+   "hex": "1108000010002200",
+   "label": "sounds",
+   "note": "kind 1 sounds: surface 1, source 8, 16 slots, default 0 (Classic Acid), orange; page 2 of the Sample view (the tool and choice records put the pads on page 1)"
+  },
+  {
+   "hex": "1700000000001100",
+   "minor": 2,
+   "label": "accent",
+   "note": "kind 7 step tool accent: surface 1, tool 0, bright and dim hue red (1); hold the pad and tap steps: velocity 127 or 96 (accent is velocity >= 100, fixed); row 3 pad 1"
+  },
+  {
+   "hex": "1701000000005500",
+   "minor": 2,
+   "label": "slide",
+   "note": "kind 7 step tool slide: surface 1, tool 1, bright and dim hue cyan (5); hold the pad and tap steps: the gate overhangs the next step (a tie) or is one step again; row 3 pad 2"
+  },
+  {
+   "hex": "1210000308033340",
+   "label": "transpose",
+   "note": "kind 2 transpose: surface 1, bank A source 16, bit 0, width 3, 8 pads (-12 -7 -5 0 +3 +5 +7 +12 semitones), default pad 4 (0), yellow, new row; with it the sounds move to page 2 of the Sample view"
+  },
+  {
+   "hex": "0500404040404040",
+   "label": "dflt 0-5",
+   "note": "kind 5 defaults 0..5: tune, cutoff, resonance, env mod, decay, accent all 64"
+  },
+  {
+   "hex": "0506404000404040",
+   "label": "dflt 6-11",
+   "note": "kind 5 defaults 6..11: waveform 64, drive 64, source 8 byte 0 (kind 1 owns it), sources 9..11 64 (wanted, unused)"
+  },
+  {
+   "hex": "2411000000400600",
+   "label": "tune",
+   "note": "kind 4 tune: engine page knob 1, source 17, default 64 (no offset, plus or minus one semitone), blue"
+  },
+  {
+   "hex": "2412000000130100",
+   "label": "accent build",
+   "note": "kind 4 accent build-up: knob 2, source 18, default 19 (the circuit value: the capacitor drains 0.68 x its charge time), red"
+  },
+  {
+   "hex": "2413000000400200",
+   "label": "accent sweep",
+   "note": "kind 4 accent sweep time: knob 3, source 19, default 64, orange"
+  },
+  {
+   "hex": "2414000000400400",
+   "label": "amp decay",
+   "note": "kind 4 amplitude decay: knob 4, source 20, default 64, green"
+  }
+ ],
+ "control_notes": "all eight main macros (sources 0..7) are knobs of the engine on the unit and need no record; kind 5 gives their defaults; kind 1 gives the sound slots; the two kind 7 records (minor 2 only) are the Accent and Slide tools on page 1 row 3 pads 1 and 2; kind 2 the transpose choice on row 4 (new row); the four kind 4 records are the engine page knobs 1..4 (sources 17..20; at minor 2 the knob of a record is its source, in order here, so minor 1 and 2 place them alike); polyphony bytes of the kind 6 record are 0 (non-FM class). Each record carries its control label; the metadata control_labels are generated from them for the format minor being built (make_candidate.effective)",
+ "metadata": {
+  "name": "303",
+  "author": "km",
+  "licence": "MIT",
+  "description": "303 style mono bass, ported method of Open303 (MIT, Robin Schmidt), 16 sounds",
+  "source_labels": {
+   "0": "cutoff",
+   "1": "resonance",
+   "2": "env mod",
+   "3": "decay",
+   "4": "accent",
+   "5": "waveform",
+   "6": "drive",
+   "7": "slide time",
+   "8": "sound",
+   "9": "unused",
+   "10": "unused",
+   "11": "unused",
+   "16": "transpose",
+   "17": "tune",
+   "18": "accent build",
+   "19": "accent sweep",
+   "20": "amp decay"
+  },
+  "source_details": {
+   "0": {
+    "live": 1,
+    "default": 64
+   },
+   "1": {
+    "live": 1,
+    "default": 64
+   },
+   "2": {
+    "live": 1,
+    "default": 64
+   },
+   "3": {
+    "live": 0,
+    "default": 64
+   },
+   "4": {
+    "live": 0,
+    "default": 64
+   },
+   "5": {
+    "live": 1,
+    "default": 64
+   },
+   "6": {
+    "live": 1,
+    "default": 64
+   },
+   "7": {
+    "live": 1,
+    "default": 64
+   },
+   "8": {
+    "live": 0,
+    "default": 0
+   },
+   "16": {
+    "live": 0,
+    "default": 3
+   },
+   "17": {
+    "live": 1,
+    "default": 64
+   },
+   "18": {
+    "live": 1,
+    "default": 19
+   },
+   "19": {
+    "live": 1,
+    "default": 64
+   },
+   "20": {
+    "live": 0,
+    "default": 64
+   }
+  },
+  "sound_names": {
+   "0": "Classic Acid",
+   "1": "Squelch",
+   "2": "Deep Sub",
+   "3": "Hollow Sqr",
+   "4": "Rubber",
+   "5": "Screamer",
+   "6": "Dark Roller",
+   "7": "Open Lead",
+   "8": "Zap",
+   "9": "Pluck",
+   "10": "Fat Drive",
+   "11": "Long Glide",
+   "12": "Reso Drone",
+   "13": "Bright Saw",
+   "14": "Wide Square",
+   "15": "Hard Acid"
+  },
+  "measurements": []
+ },
+ "metadata_notes": "latched sources (taken at the note install): 3 decay, 4 accent, 8 sound, 16 transpose, 20 amp decay; the rest are live. No tag 0x60 and no table descriptors. The build tag 0x50 is in the overlays only",
+ "candidate_notes": "private candidate overlay (303c, 303m): names the file as not a release; the build commit is the git HEAD at build time",
+ "candidate": {
+  "name": "303 PRIV CANDIDATE",
+  "description": "Private candidate: 303 style mono bass after Open303 (MIT), ABI 0x300. Not a release.",
+  "build": {
+   "assembler": "dspasm e1dc1fad"
+  }
+ },
+ "release_notes": "release overlay (303.dse): the base metadata plus the build tag with a zero commit, as the 0.3.2 release files",
+ "release": {
+  "build": {
+   "assembler": "dspasm e1dc1fad"
+  }
+ }
+}

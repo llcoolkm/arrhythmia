@@ -300,7 +300,8 @@ No unit levels of the 0.3.3 engine files are recorded. Set the balance with the 
 
 `rings.dse` contains a port of algorithms, tables and coefficients of the Rings module firmware by Mutable
 Instruments (repository `pichenettes/eurorack`, directory
-`rings/`). The port is DSP56300 fixed-point code. It copies no C++ source. The DSP source of the port is not published.
+`rings/`). The port is DSP56300 fixed-point code. It copies no C++ source. The DSP source of the port is in
+[tools/dspvoice300rings](../../tools/dspvoice300rings/README.md).
 The Rings engine itself is MIT licensed, copyright 2026 km.
 
 The ported parts, by upstream file:
@@ -349,8 +350,8 @@ The licence of Rings:
 
 `303.dse` contains a port of the method of Open303 by Robin Schmidt (repository `RobinSchmidt/Open303`, directory
 `Source/DSPCode/`). The port is DSP56300 fixed-point code. The source was read; no code is copied, and no Open303
-source file is included. The DSP source of the port is not published. The 303 engine itself is MIT licensed,
-copyright 2026 km.
+source file is included. The DSP source of the port is in [tools/dspvoice303](../../tools/dspvoice303/README.md).
+The 303 engine itself is MIT licensed, copyright 2026 km.
 
 The ported parts, by upstream file:
 

@@ -1,0 +1,36 @@
+{
+ "assembler_sha256": "e1dc1fadf1b21bece7237a95d18416f215cca5289e84d08fb714edfb376ca769",
+ "engine": "Rings",
+ "files": {
+  "tests/test_dspvoice300rings_source.py": "3b80076bbde1c0698e24851587f593c3f866e626f44c23b7eddb63dca9176099",
+  "tools/abi3_usb_policy.json": "437c049b80df30f6478470cab20d04ad27e3379b5d5a53774c0c87eb1bd9f071",
+  "tools/crbc.py": "69afc4a070e62a4d40a41322b3d4e9d7fdc7674fbb58f8ee816926463d13b8cd",
+  "tools/cre3_check.py": "8e7c025e579901c1fc300594782e9afddbd49c8a5d4a7a7fc83e5f7fd938b4b4",
+  "tools/dspvoice/assemble_guarded.py": "a9b40ba8b00783f4517bdb31e652fc7b493933a0e05ccef182292f5c9bbba7c3",
+  "tools/dspvoice300fm/packaging/cre3pack.py": "6d20c777436928429cc28cfd56f071e4f6a35e6f704cfbe545bee889339d5010",
+  "tools/dspvoice300fm/packaging/usbfit.py": "e4388b95218523b7a4955992f9fcf6040fb2b49068c2df0da037b00d220c6f58",
+  "tools/dspvoice300rings/assembler.py": "f656d6d2893a319013ebb96fa9f4233959fbab3147808657f9567cadb1e755ed",
+  "tools/dspvoice300rings/build.py": "e692411e2f64fce0ffd96662f41d1b0b35c7c2fae57a8676a9a8ad4db4c3d7c1",
+  "tools/dspvoice300rings/engine.asm": "6e8ae8b3456747bf9c0ce0fd4eee3a01f3b66bc75b9a3c9a69a8139cd0048c27",
+  "tools/dspvoice300rings/layout.py": "93465ab6524a82837a5d1ab636fcc5006e10d94f3ccc9301420ad8a8e1daaa02",
+  "tools/dspvoice300rings/packaging/manifest.json": "aaa8e51df59c40170e35d144fe38cf23d3529d18aa9218cb93244fcbf552f4dd",
+  "tools/dspvoice300rings/tables.py": "292ef30b80934962e517ce5d82ccb4089e4fdc252911e546e875e864e37ec953",
+  "tools/engine_file.py": "d0ecb768290505a0eabd3d806882c3343b2ad9d8fc787b8d5df07e335ec4c1c0"
+ },
+ "format": "arrhythmia-engine-source/1",
+ "import_paths": [
+  "tools",
+  "tools/dspvoice300fm/packaging"
+ ],
+ "python_packages": [],
+ "released": {
+  "body_crc32": "763198ef",
+  "file": "web/engines/rings.dse",
+  "header_bytes": 512,
+  "sha256": "c264bad645c457ae8cf3e4670eca3063ab2044e61c72d1070f064b9506ef1849",
+  "shim_crc32": "b06fc4d4",
+  "shim_sha256": "5985d59024afb8022503cce7e9dd9b1c2ce1bda8eaafa0847154c4f527cf6afb",
+  "size": 15347
+ },
+ "version": "1.2.2"
+}

@@ -20,7 +20,7 @@ class LoaderContracts(unittest.TestCase):
         catalogue=json.loads((ROOT/'web/engines/index.json').read_text())
         rows=engine_catalogue.validate_catalogue(catalogue)
         self.assertEqual([(r['file'],r['kind'],r['version']) for r in rows],
-                         [('fm.dse',1,'3.0.1'),('formant.dse',6,'1.0.0'),('rings.dse',5,'1.2.1'),('303.dse',3,'1.0.0')])
+                         [('fm.dse',1,'3.0.1'),('formant.dse',6,'1.0.0'),('rings.dse',5,'1.2.2'),('303.dse',3,'1.0.0')])
         self.assertEqual([r['name'] for r in rows],['FM','Formant','Rings','303'])
         self.assertIn('Open303 by Robin Schmidt',rows[3]['author'])           # the origin stays credited where the engine is listed
         entry=rows[0]

@@ -1,0 +1,27 @@
+{
+ "assembler_sha256": "e1dc1fadf1b21bece7237a95d18416f215cca5289e84d08fb714edfb376ca769",
+ "engine": "Formant",
+ "files": {
+  "tests/test_dspvoice300formant100_source.py": "eaf6da67aaadaf1e9a3bc56aad0174e42a409eb0472e351eabcce20a754c094d",
+  "tools/dspvoice/assemble_guarded.py": "a9b40ba8b00783f4517bdb31e652fc7b493933a0e05ccef182292f5c9bbba7c3",
+  "tools/dspvoice300formant100/assembler.py": "70d837ecf062a8e1d701f66de4186a6c05263e9d39e11752956186a4866999cb",
+  "tools/dspvoice300formant100/build.py": "30c159b64da630d7ad05bbbf0fe5f7dda9df18b31c4eddcf9153023864e1b53d",
+  "tools/dspvoice300formant100/engine.asm": "d69b679f99891252dbde584eb40ba0fc36de17206226bcfd65ca147339b309fd",
+  "tools/dspvoice300formant100/tables.py": "6daa494d7d818862e033c032175d89d0713dc38fda17e9727e90a3d412700615"
+ },
+ "format": "arrhythmia-engine-source/1",
+ "import_paths": [
+  "tools"
+ ],
+ "python_packages": [],
+ "released": {
+  "body_crc32": "e5973c87",
+  "file": "web/engines/formant.dse",
+  "header_bytes": 788,
+  "sha256": "3d4c45bf4018309154d4d2fc72d80615b136c419ad2840c0635464f42017beab",
+  "shim_crc32": "b06fc4d4",
+  "shim_sha256": "5985d59024afb8022503cce7e9dd9b1c2ce1bda8eaafa0847154c4f527cf6afb",
+  "size": 13037
+ },
+ "version": "1.0.0"
+}
