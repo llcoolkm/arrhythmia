@@ -75,6 +75,7 @@ details { margin-top:14px; } details summary { cursor:pointer; color:var(--muted
 <label><input type="radio" name="mode" value="arr" checked> Install Arrhythmia</label>
 <label><input type="radio" name="mode" value="stock"> Go back to the Novation firmware</label>
 </div>
+<p class="sub">This setup counts each step, each error and each finished install. It sends no unit serial and no file names. Our server keeps no IP address.</p>
 <p id="fw-on" class="ok" hidden>Arrhythmia <span class="ver"></span> is already on the unit.</p>
 <div id="fw-get">
 <p id="get-arr">Arrhythmia is made from the Novation firmware 2.0.1. Download it, then select the downloaded file.</p>
@@ -165,8 +166,33 @@ const S = { step: 1, busy: false, access: null, crs: null, mls: null, actions: n
 const choice = new Map();   // step 6: `${type}:${selector}` -> 'samples' or an engine file
 let nonce = crypto.getRandomValues(new Uint16Array(1))[0] & 0x3FFF;
 
-function status(s, cls) { $('status').textContent = s; $('status').className = cls || ''; }
-function note(s, cls) { $('note').replaceChildren(); if (s) $('note').appendChild(el('p', s, cls || '')); }
+// ---- count: anonymous events to our Umami (#264). No unit serial, no file names. A failed send changes nothing.
+const COUNT_URL = 'https://umami.grogg.org/api/send', COUNT_SITE = '8057ed3c-ccec-4f93-a1ed-3fac3cad0e3f';
+const STEP_NAMES = ['', 'file', 'connect', 'install', 'engines', 'modules', 'packs', 'done'];
+const counted = new Set();
+function count(name, data) {
+  const key = name + JSON.stringify(data); if (counted.has(key)) return; counted.add(key);   // once per page load
+  try {
+    fetch(COUNT_URL, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'event', payload: { website: COUNT_SITE, hostname: location.hostname, url: location.pathname,
+        language: navigator.language, screen: `${screen.width}x${screen.height}`, name, data: { ...data, version } } }) }).catch(() => {});
+  } catch { /* no count */ }
+}
+// Errors are counted as fixed codes, never as text: a card or disk name can be in the text. A new error counts as 'unknown'.
+const ERROR_CODES = [[/^The setup cannot start/, 'cannot-start'], [/no Web MIDI/, 'no-webmidi'], [/MIDI is not allowed/, 'midi-denied'],
+  [/^No unit found/, 'no-unit'], [/does not answer/, 'no-answer'], [/bootloader 4799 only/, 'bootloader'],
+  [/not the Novation firmware 2\.0\.1 file/, 'wrong-file'], [/^The unit reports build/, 'wrong-build'], [/select Install again\.$/, 'install-failed'],
+  [/It needs Arrhythmia/, 'needs-arrhythmia'], [/Download and select the Novation firmware file/, 'needs-file'], [/still waiting/, 'still-waiting'],
+  [/^The modules did not load/, 'modules-not-loaded'], [/^The modules on the card cannot be read/, 'modules-unreadable'],
+  [/^Cannot download/, 'download-failed'], [/^The card cannot be read/, 'card-unreadable'], [/ did not load\. /, 'engine-not-loaded'],
+  [/^Not saved/, 'not-saved']];
+const errorCode = s => (ERROR_CODES.find(([re]) => re.test(s)) || [null, 'unknown'])[1];
+const countProblem = (s, cls) => { if (s && (cls === 'bad' || cls === 'warn')) count('setup-error', { step: STEP_NAMES[S.step], mode: S.mode, level: cls, code: errorCode(String(s)) }); };
+// The engines the packs use after step 6, read from the card; an engine that is not in the release is 'other'.
+const usedEngines = () => [...new Set((S.snapshot?.rows || []).map(curOf).filter(v => v !== 'samples')
+  .map(v => S.catalogue.has(v) ? v.replace(/\.dse$/, '') : 'other'))].sort().join(' ');
+function status(s, cls) { $('status').textContent = s; $('status').className = cls || ''; countProblem(s, cls); }
+function note(s, cls) { $('note').replaceChildren(); if (s) $('note').appendChild(el('p', s, cls || '')); countProblem(s, cls); }
 const current = () => S.bootOk && S.app === fwLabel;
 // mode 'stock': go back to the Novation firmware (steps 1 to 3, then done as step 4); target() is the build the install step installs
 const stockMode = () => S.mode === 'stock';
@@ -186,6 +212,8 @@ function need() {
 }
 function draw() {
   for (const d of document.querySelectorAll('[data-step]')) d.hidden = +d.dataset.step !== S.step;
+  count('setup-step', { step: STEP_NAMES[S.step], mode: S.mode });
+  if (S.step === 7) count('setup-done', { mode: S.mode, engines: stockMode() ? '' : usedEngines() });
   $('stepno').textContent = stockMode() ? `Step ${S.step === 7 ? 4 : S.step} of 4` : `Step ${S.step} of 7`;
   if (S.step === 4 || S.step === 5) listItems();
   for (const v of document.querySelectorAll('.ver')) v.textContent = version;
