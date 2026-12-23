@@ -126,7 +126,8 @@ class ClassPolicy(unittest.TestCase):
         script = """const fs=require('fs'),h=fs.readFileSync(process.argv[1],'utf8');
 const part=n=>h.slice(h.indexOf('/* '+n+' BEGIN */'),h.indexOf('/* '+n+' END */'));
 const {LL}=new Function(part('MLCORE')+'\\n'+part('LLCORE')+'\\nreturn {LL};')();
-console.log(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(x=>{try{LL.checkEngine(Uint8Array.from(Buffer.from(x,'base64')));return true;}catch(e){return false;}})));"""
+const strict=(...a)=>{const r=LL.checkEngine(...a);if(r.problems.length)throw new Error(r.problems[0]);return r;};
+console.log(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(x=>{try{strict(Uint8Array.from(Buffer.from(x,'base64')));return true;}catch(e){return false;}})));"""
         result = subprocess.run(['node', '-e', script, str(ROOT/'web/loader.html')],
                                 input=json.dumps([base64.b64encode(b).decode() for b in rows]),
                                 capture_output=True, text=True, check=True)
@@ -142,8 +143,9 @@ console.log(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(x=>{try{LL.
         script = """const fs=require('fs');const h=fs.readFileSync(process.argv[1],'utf8');
 const part=n=>h.slice(h.indexOf('/* '+n+' BEGIN */'),h.indexOf('/* '+n+' END */'));
 const {LL}=new Function(part('MLCORE')+'\\n'+part('LLCORE')+'\\nreturn {LL};')();
+const strict=(...a)=>{const r=LL.checkEngine(...a);if(r.problems.length)throw new Error(r.problems[0]);return r;};
 const rows=JSON.parse(fs.readFileSync(0,'utf8'));console.log(JSON.stringify(rows.map(x=>{
-try{return {kind:LL.checkEngine(Uint8Array.from(Buffer.from(x,'base64'))).kind};}
+try{return {kind:strict(Uint8Array.from(Buffer.from(x,'base64'))).kind};}
 catch(e){return {error:e.message};}})));"""
         kinds = (1, 6, 127, 128, 255, 0)
         result = subprocess.run(['node', '-e', script, str(ROOT / 'web/loader.html')],
@@ -170,7 +172,8 @@ catch(e){return {error:e.message};}})));"""
         script = """const fs=require('fs'),h=fs.readFileSync(process.argv[1],'utf8');
 const part=n=>h.slice(h.indexOf('/* '+n+' BEGIN */'),h.indexOf('/* '+n+' END */'));
 const {LL}=new Function(part('MLCORE')+'\\n'+part('LLCORE')+'\\nreturn {LL};')();
-console.log(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(x=>{try{LL.checkEngine(Uint8Array.from(Buffer.from(x,'base64')));return true;}catch(e){return false;}})));"""
+const strict=(...a)=>{const r=LL.checkEngine(...a);if(r.problems.length)throw new Error(r.problems[0]);return r;};
+console.log(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(x=>{try{strict(Uint8Array.from(Buffer.from(x,'base64')));return true;}catch(e){return false;}})));"""
         result = subprocess.run(['node', '-e', script, str(ROOT/'web/loader.html')],
                                 input=json.dumps([base64.b64encode(b).decode() for b in rows]),
                                 capture_output=True, text=True, check=True)

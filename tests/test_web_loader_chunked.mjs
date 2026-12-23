@@ -120,6 +120,96 @@ assert.match(html,/const first=64\+8\*blob\[26\];/);
  await assert.rejects(LL.put(u.card,large,build,{file:'fmx.dse'}),/old fmx\.dse is unchanged/);
  assert.ok(!subs(u).includes(3));assert.equal(subs(u).at(-1),0x7F);assert.equal(u.card.ctx.pending,null);
 }
+// The unit refuses a chunk after the first one and removes the partial file in a job (cardwrite.c cw_chunk: answer
+// W_MODULE with state CW_JOB, then CW_DONE). The loader waits for the job, sends END once and shows that refusal.
+function refusing({at=3,answer=8,polls=3,lose=false}={}) {
+ const u=unit();const inner=u.card.link._send;let refused=false,asked=0;
+ u.finish=()=>{polls=-1;};u.reported=large.length;
+ const status=(sub,a,phase)=>u.card.link.feed(Uint8Array.from([...ML.PRE,0x10,sub,a,phase,1,phase===3?answer:0,0,...ML.p7(0,3),...ML.p7(u.reported,3),...ML.p7(0,5),0,0xF7]));
+ u.card.link._send=msg=>{
+  const sub=msg[7];
+  if(msg[6]!==0x10) return inner(msg);
+  if(!refused && sub===at){u.sent.push([...msg]);refused=true;return status(sub,answer,2);}
+  if(refused && sub===0){u.sent.push([...msg]);if(lose)return;return status(sub,1,++asked>polls?3:2);}
+  if(refused && sub===0x7F){u.sent.push([...msg]);return status(sub,asked>polls?1:3,asked>polls?0:2);}
+  inner(msg);
+ };
+ return u;
+}
+for(const [at,answer,text] of [[3,8,/^Save engine refused\. The unit refused the file: it is not a valid engine file\.$/],
+                               [0x16,8,/^Save engine chunk refused\. .*not a valid engine file\.$/],
+                               [3,7,/^Save engine refused\. CRC-32 mismatch/]]) {
+ const u=refusing({at,answer});
+ await assert.rejects(LL.put(u.card,large,build,{file:'fmx.dse'}),e=>e.kind==='refused' && text.test(e.message));
+ const s=subs(u),after=s.slice(s.indexOf(at)+1);
+ assert.deepEqual(after,[0,0,0,0,0x7F],'polled until done, then one END and nothing else');
+ assert.equal(s.filter(x=>x===at).length,1,'the write is not sent again');
+ assert.equal(u.card.ctx.pending,null);
+}
+// The job does not finish in time, or the unit stops answering: unknown, as other jobs; no END, no resend.
+for(const [options,kind] of [[{polls:1e9},'running'],[{lose:true},'unknown']]) {
+ const u=refusing(options);u.card.o.jobMs=20;
+ await assert.rejects(LL.put(u.card,large,build,{file:'fmx.dse'}),e=>e.kind===kind && /not a valid engine file/.test(e.message));
+ assert.ok(u.card.ctx.pending && u.card.ctx.pending.chunked);
+ assert.ok(!subs(u).includes(0x7F));assert.equal(subs(u).filter(x=>x===3).length,1);
+}
+// After such a timeout, Check status sends END once, and only for a finished write that fits the page's own pending
+// write. Nothing is written again. CASE=<part of a name> runs those cases only.
+const BEGINS=[0x0E,0x15,0x16,0x03];
+const count=(u,list)=>subs(u).filter(x=>list.includes(x)).length;
+async function timedOut(options) {
+ const u=refusing(options);u.card.o.jobMs=20;u.card.o.settleMs=1;
+ await assert.rejects(LL.put(u.card,large,build,{file:'fmx.dse'}),e=>e.kind===(options.lose?'unknown':'running'));
+ return u;
+}
+const checkStatus=async u=>{const n=subs(u).length;await u.card.reconcile();return subs(u).slice(n);};
+const cases={
+ ...Object.fromEntries([[0x16,'chunk'],[3,'commit']].map(([at,name])=>[`own chunked write, ${name}: one END`,async()=>{
+  const u=await timedOut({at,polls:1e9}),sent=count(u,BEGINS);u.finish();
+  assert.deepEqual(await checkStatus(u),[0,0x7F]);assert.equal(count(u,BEGINS),sent);assert.equal(u.card.ctx.pending,null);
+ }])),
+ 'a finished write of another size: no END':async()=>{
+  const u=await timedOut({at:0x16,polls:1e9});u.finish();u.reported=large.length-1;
+  assert.deepEqual(await checkStatus(u),[0]);
+ },
+ 'still busy: no END':async()=>{
+  const u=await timedOut({at:0x16,polls:1e9});
+  assert.deepEqual(await checkStatus(u),[0]);assert.ok(u.card.ctx.pending);
+ },
+ 'no status: no END':async()=>{
+  const u=await timedOut({at:0x16,lose:true});
+  await assert.rejects(u.card.reconcile(),e=>e.kind==='unknown');assert.equal(count(u,[0x7F]),0);assert.ok(u.card.ctx.pending);
+ },
+ // A staged session: END only on the link that the chunked install used. On another link it can be another writer's.
+ 'a staged session: END on the same link only':async()=>{
+  for(const same of [true,false]) {
+   const sent=[],link=new ML.Link(m=>{sent.push(m[7]);link.feed(Uint8Array.from([...ML.PRE,0x10,m[7],1,1,0,0,0,...ML.p7(0,3),...ML.p7(14000,3),...ML.p7(0,5),0,0xF7]));});
+   const ctx={pending:{op:'engine-write',what:'Put engine on card',size:25600,chunked:true,link:same?link:{}}};
+   const got=await new ML.Card(link,{settleMs:1,ctx}).reconcile();
+   assert.deepEqual(sent,same?[0,0x7F]:[0]);
+   if(same) assert.equal(ctx.pending,null);
+   else {assert.ok(ctx.pending);assert.equal(got.running,true);assert.match(got.text,/Restart the unit/);}
+  }
+ },
+ // After a reconnect another writer's finished job of the same size is not the observed one: the status is read only.
+ 'after a reconnect, a finished write of the same size: no END':async()=>{
+  const u=await timedOut({at:0x16,polls:1e9}),sent=[];
+  const link=new ML.Link(m=>{sent.push(m[7]);link.feed(Uint8Array.from([...ML.PRE,0x10,m[7],1,3,1,1,0,...ML.p7(0,3),...ML.p7(large.length,3),...ML.p7(0,5),0,0xF7]));});
+  const card=new ML.Card(link,{ctx:u.card.ctx,settleMs:1}),got=await card.reconcile();
+  assert.deepEqual(sent,[0]);assert.equal(card.ctx.pending,null);
+  assert.equal(got.text,'No card job is running. Scan the card to examine the result before another write.');
+ },
+ // A finished write job of the size in question, while the pending operation only reads, or is no write session.
+ ...Object.fromEntries(['scan','list','verify','delete','engine-delete','pointer'].map(op=>[`pending ${op}: no END`,async()=>{
+  const sent=[],link=new ML.Link(m=>{sent.push(m[7]);link.feed(Uint8Array.from([...ML.PRE,0x10,m[7],1,3,1,1,0,...ML.p7(0,3),...ML.p7(large.length,3),...ML.p7(0,5),0,0xF7]));});
+  const card=new ML.Card(link,{settleMs:1,ctx:{pending:{op,what:op,size:large.length}}});
+  await card.reconcile();assert.deepEqual(sent,[0]);assert.equal(card.ctx.pending,null);
+ }])),
+};
+for(const [name,run] of Object.entries(cases)) {
+ if(process.env.CASE && !name.includes(process.env.CASE)) continue;
+ try {await run();} catch(e) {e.message=`${name}: ${e.message}`;throw e;}
+}
 // The page: card-only rows switch to an install button on chunked firmware only; a local large file likewise.
 assert.match(html,/if\(item\.cardOnly && !LL\.chunkedBuild\(appBuild\)\) \{line\(t,`Card install only:/);
 assert.match(html,/try \{item\.asset=await LL\.checkAsset\(blob,entry,build \?\? CRE3USB\.policy\.minimum_app_build,true\);\} catch\(e\) \{item\.assetError=e\.message;\}/);

@@ -97,8 +97,8 @@ Requires Python 3.12 (standard library only). Run the commands from the top fold
 arrhythmia-firmware contains no engine. Pluggable engines load on track 8. Until a pack selects an engine, the
 track plays the samples of the pack.
 0.3.3 ships `fm.dse` 3.0.1, `formant.dse` 1.0.0, `rings.dse` 1.2.2 and `303.dse` 1.0.0. FM needs firmware build 7466
-or later. The loader and `tools/module.py` refuse to install it on an earlier build, and they refuse every engine file
-on firmware below build 7400, so install the firmware first.
+or later. On an earlier build the loader shows a warning and `tools/module.py` refuses to install it. Engine files need
+firmware build 7400 or later, so install the firmware first.
 
 The [setup](https://llcoolkm.github.io/arrhythmia/web/setup.html) loads all engines in its step 4. To load them with the loader:
 

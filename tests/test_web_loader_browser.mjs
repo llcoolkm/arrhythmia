@@ -275,12 +275,18 @@ try {
   await evaluate('window.confirm=()=>true');
   // Repaired header CRCs ensure budget/class failures exercise the shared checker.
   await evaluate(`window.__choose=async(bytes,name)=>{const input=document.getElementById('engine-file'),dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(bytes)],name));input.files=dt.files;input.dispatchEvent(new Event('change'));};window.__fixHeader=b=>{const d=new DataView(b.buffer),H=d.getUint16(4,true);d.setUint32(60,0,true);d.setUint32(60,ML.crc32(b.subarray(0,H)),true);return b;};`);
-  for(const [field,value,reason] of [[52,0,'check 13'],[24,128,'check 16'],[6,2,'check 1']]) {
-   const writes=await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length');
-   await evaluate(`{const b=Uint8Array.from(window.__fixture);if(${field}===52)new DataView(b.buffer).setUint32(52,${value},true);else b[${field}]=${value};window.__choose(window.__fixHeader(b),'bad.dse');}`);
-   for(let i=0;i<50;i++){if(await evaluate('document.getElementById("engine-local-status").textContent.includes('+JSON.stringify(reason)+')'))break;await pause(10);}
-   assert.match(await evaluate('document.getElementById("engine-local-status").textContent'),new RegExp(reason));
-   assert.equal(await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length'),writes);
+  // A file with a defect is accepted, shows the reason next to it, and installs.
+  for(const [field,value,reason] of [[52,0,'check 13'],[24,200,'class 200 is experimental'],[6,3,'needs firmware that is not released yet']]) {
+   const file=`bad${value}.dse`,writes=await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length');
+   await evaluate(`{const b=Uint8Array.from(window.__fixture);if(${field}===52)new DataView(b.buffer).setUint32(52,${value},true);else b[${field}]=${value};window.__choose(window.__fixHeader(b),'${file}');}`);
+   const row=`document.querySelector('button[data-engine-file="${file}"]')?.closest('.row').textContent`;
+   for(let i=0;i<100;i++){if(await evaluate('!!('+row+')'))break;await pause(10);}
+   assert.match(await evaluate('document.getElementById("engine-local-status").textContent'),/has warnings/);
+   assert.match(await evaluate(row),new RegExp(`${reason}[\\s\\S]*The unit may play samples instead\\.`));
+   assert.equal(await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length'),writes,'choosing a file writes nothing');
+   await evaluate(`document.querySelector('button[data-engine-file="${file}"]').click()`);
+   for(let i=0;i<300;i++){if(await evaluate(`document.getElementById("status").textContent.includes("${file} written and verified")`))break;await pause(20);}
+   assert.equal(await evaluate(`window.__engineFiles['${file.slice(0,-4)}'][${field===52?52:field}]`),value,'the file is written unchanged');
   }
   const blocked=await evaluate(`(async()=>{let writes=0;try{await LL.put({run(){writes++;}},Uint8Array.from(window.__fixture),7400,{file:'fm.dse',entry:{...window.__catalogueEntry,sha256:'0'.repeat(64)}});}catch(e){return {writes,error:e.message};}return {writes};})()`);
   assert.equal(blocked.writes,0);assert.match(blocked.error,/catalogue identity/);
@@ -296,16 +302,16 @@ try {
   for(let i=0;i<100;i++){if(await evaluate('document.getElementById("status").textContent.includes("Choice saved")'))break;await pause(20);}
   const pointers=await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===13).map(m=>String.fromCharCode(...m.slice(9,17).filter(x=>x)).toLowerCase())');
   assert.equal(pointers.at(-1),'custom');
-  const oldBuild=await evaluate(`(async()=>{try{await LL.checkAsset(Uint8Array.from(window.__fixture),null,7399);return 'accepted';}catch(e){return e.message;}})()`);
-  assert.match(oldBuild,/firmware 0.3.2 or newer/);
+  const oldBuild=await evaluate(`(async()=>{return (await LL.checkAsset(Uint8Array.from(window.__fixture),null,7399)).problems.join();})()`);
+  assert.match(oldBuild,/This engine needs firmware build 7400 or newer/);
   const badFileWrites=await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length');
-  for(const [bytes,name,reason] of [[[1,2,3],'bad.dse','size limit'],[fmFixture,'bad.bin','Choose a .dse']]) {
+  for(const [bytes,name,reason] of [[[1,2,3],'bad.dse','too short'],[Array.from({length:4096},(_,i)=>(i*37+11)&255),'bad.dse','not an engine file'],[fmFixture,'bad.bin','Choose a .dse']]) {
    await evaluate(`window.__choose(${JSON.stringify(bytes)},${JSON.stringify(name)})`);
    for(let i=0;i<100;i++){if(await evaluate('document.getElementById("engine-local-status").textContent.includes('+JSON.stringify(reason)+')'))break;await pause(10);}
    assert.ok((await evaluate('document.getElementById("engine-local-status").textContent')).includes(reason));
   }
   assert.equal(await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length'),badFileWrites,'bad local files send no writes');
-  console.log(`Catalogue: ${entries.length} release engine installs; local minor-1 drop install; 5 local refusals; build 7399 refusal; SHA mismatch before writes; per-pack pointer; catalogue/download HTTP503 retries passed.`);
+  console.log(`Catalogue: ${entries.length} release engine installs; local minor-1 drop install; warned files install; 4 local refusals; build 7399 warning; SHA mismatch before writes; per-pack pointer; catalogue/download HTTP503 retries passed.`);
  } else console.log('Catalogue/local fixture cases skipped: set ENGINE_FIXTURE to a USB-size engine file of format minor 0 or 1.');
  if(entries.length===3) {
   const retryCases=await evaluate(`(async()=>{
@@ -320,8 +326,11 @@ try {
     window.__entries=originalEntries.map(entry=>entry.file==='rings.dse'?{...entry,name:'Renamed rings'}:entry);
     await state.load();const second=counts();await state.load();const third=counts();
     results.integrity={terminal:!!bad.error && !bad.retryable,same:bad===state.files.get('fm.dse'),fm:second['fm.dse']-first['fm.dse'],rings:second['rings.dse']-first['rings.dse'],healthySame:healthy===state.files.get('rings.dse'),formant:second['formant.dse']-first['formant.dse'],settled:third.index===second.index};
-    reset();window.__entries=originalEntries;state.build=7399;await state.load();const policy=counts();state.build=7400;await state.load();
-    results.policy={refused:[...state.files.values()].filter(item=>item.origin==='catalogue').every(item=>!!item.error && !item.retryable),cached:JSON.stringify(counts())===JSON.stringify(policy)};
+    reset();window.__entries=originalEntries;state.build=7399;await state.load();const policy=counts();
+    const items=()=>[...state.files.values()].filter(item=>item.origin==='catalogue');
+    const warned=items().every(item=>!!item.asset.problems.length && !item.error);
+    state.build=7400;await state.load();
+    results.policy={warned,cleared:items().every(item=>!item.asset.problems.length),checkedAgain:JSON.stringify(counts())!==JSON.stringify(policy)};
     reset();window.__fetchModes['engines/fm.dse']='503';await state.load();const beforeRemoval=counts(),kept=state.files.get('rings.dse');
     window.__entries=originalEntries.filter(entry=>entry.file!=='fm.dse');await state.load();const removed=counts();await state.load();
     results.removed={gone:!state.files.has('fm.dse'),healthySame:kept===state.files.get('rings.dse'),localSame:local===state.files.get('custom.dse'),healthyFetches:removed['rings.dse']-beforeRemoval['rings.dse'],settled:counts().index===removed.index};
@@ -333,7 +342,7 @@ try {
    } finally {window.__entries=originalEntries;window.__fetchModes={};window.__fastTimeout=false;state.build=originalBuild;}
   })()`);
   assert.deepEqual(retryCases.integrity,{terminal:true,same:true,fm:0,rings:0,healthySame:true,formant:1,settled:true});
-  assert.deepEqual(retryCases.policy,{refused:true,cached:true});
+  assert.deepEqual(retryCases.policy,{warned:true,cleared:true,checkedAgain:true});
   assert.deepEqual(retryCases.removed,{gone:true,healthySame:true,localSame:true,healthyFetches:0,settled:true});
   assert.deepEqual(retryCases.timeouts,{indexRetry:true,assetRetry:true,aborted:2,deadline:true,recovered:true});
   const scanWrites=await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length');
@@ -343,7 +352,7 @@ try {
   assert.equal(await evaluate('document.getElementById("scan").disabled'),false,'aborted fetch releases card action UI');
   assert.equal(await evaluate('window.__sent.filter(m=>m[6]===16 && m[7]===14).length'),scanWrites,'timeout scan sends no writes');
   await evaluate('window.__fastTimeout=false;window.__fetchModes={}');
-  console.log('Review regressions: integrity/policy refusals cached; only failed network entry retried; removed failure pruned; local/successful entries retained; index and asset timeouts abort and recover; stalled scan releases UI without writes.');
+  console.log('Review regressions: integrity refusals cached; policy warnings checked again per build; only failed network entry retried; removed failure pruned; local/successful entries retained; index and asset timeouts abort and recover; stalled scan releases UI without writes.');
  }
  // Native Web Locks, with fake ports only. Simulate already-open legacy code
  // and a future new-name-only holder as independent concurrent lock clients.

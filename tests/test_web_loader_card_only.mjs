@@ -29,7 +29,7 @@ const fmBuild=Math.max(CRE3USB.policy.fm3_from_app_build,CRE3USB.policy.format_m
 assert.equal(fmRow.install,'card');
 assert.equal(fmRow.version,'3.0.1');
 assert.equal((await LL.checkAsset(fmBlob,fmRow,fmBuild,true)).version,'3.0.1');
-await assert.rejects(LL.checkAsset(fmBlob,fmRow,CRE3USB.policy.minimum_app_build,true),/CRE3 check/);
+assert.match((await LL.checkAsset(fmBlob,fmRow,CRE3USB.policy.minimum_app_build,true)).problems.join(),new RegExp(`This engine needs firmware build ${fmBuild} or newer`));
 assert.equal(LL.chunkedBuild(fmBuild),true);
 assert.equal(LL.chunkedBuild(CRE3USB.policy.usb_chunked_min_app_build-1),false);
 assert.match(LL.cardOnlyText(fmRow.size,'fm.dse'),new RegExp(`card reader, or install firmware build ${CRE3USB.policy.usb_chunked_min_app_build} or newer, which takes it over USB`));

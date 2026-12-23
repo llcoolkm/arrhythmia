@@ -36,6 +36,7 @@ a.button { padding:8px 16px; border-radius:6px; border:1px solid var(--accent); 
 .items h3 { font-size:1em; margin:6px 0 0; } .items p { margin:0 0 4px; }
 .items ul { list-style:none; padding:0; margin:0; }
 .items li { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; padding:3px 0; border-bottom:1px solid var(--line); }
+.items li div.note { grid-column:1 / -1; color:var(--warn); } .items li div.note.info { color:var(--muted); }
 #items-engines li { grid-template-columns:minmax(0, 1fr) 4.5em auto; } .items li span.ver { text-align:left; font-variant-numeric:tabular-nums; }
 .items li label { display:flex; gap:8px; align-items:center; } .items li input { width:18px; height:18px; margin:0; accent-color:#2b5fb4; }
 .items li span { color:var(--muted); text-align:right; } .items li span.ok { color:var(--ok); } .items li span.warn { color:var(--warn); } .items li span.bad { color:var(--bad); } .items li span.busy { color:var(--accent); }
@@ -162,7 +163,7 @@ let lastLog = '';
 const log = s => { if (s === lastLog) return; lastLog = s; $('log').textContent += s + '\n'; };   // a repeated line once
 let CR, ML, LL, CRE3USB, release, fwLabel, version = '';
 const S = { step: 1, busy: false, access: null, crs: null, mls: null, actions: null, ctx: { pending: null },
-            app: null, bootOk: false, fwDone: false, payload: null, mode: 'arr', file: null, catalogue: new Map(), snapshot: null, read: { engines: false, modules: false } };
+            cardLink: null, app: null, bootOk: false, fwDone: false, payload: null, mode: 'arr', file: null, catalogue: new Map(), snapshot: null, read: { engines: false, modules: false } };
 const choice = new Map();   // step 6: `${type}:${selector}` -> 'samples' or an engine file
 let nonce = crypto.getRandomValues(new Uint16Array(1))[0] & 0x3FFF;
 
@@ -199,13 +200,13 @@ const ERROR_CODES = [
   [/it never left USB/, 'install-not-restarted'], [/^CRC OK, but the unit reports build/, 'install-old-build'],
   [/ended without FINISH/, 'install-stream'], [/^closed\b|^cancelled/, 'cancelled'],
   // the engines, the modules and the packs: the page
-  [/^The modules did not load/, 'modules-not-loaded'], [/^The modules on the card cannot be read/, 'modules-unreadable'],
+  [/^Not loaded, because its warning is new/, 'engine-warning-new'], [/^The connection to the unit changed/, 'card-changed'], [/^The modules did not load/, 'modules-not-loaded'], [/^The modules on the card cannot be read/, 'modules-unreadable'],
   [/^Cannot (download|get)|catalogue identity/, 'download-failed'], [/^The card cannot be read/, 'card-unreadable'], [/ did not load\. /, 'engine-not-loaded'],
-  [/^Not saved/, 'not-saved'], [/^The last card job has an unknown result/, 'job-unknown'], [/still waiting/, 'still-waiting'],
+  [/^Not saved/, 'not-saved'], [/^The result of ".*" is not known/, 'job-unknown'], [/still waiting/, 'still-waiting'],
   // the checks before a write; 'Nothing written' stands before the card job codes
   [/^This browser cannot/, 'old-browser'], [/pack.s mapping or engine\.cfg is unknown/, 'pack-unknown'],
   [/Nothing written|module list is incomplete|Conflict on pad|did not settle/, 'modules-conflict'],
-  [/requires? (newer )?firmware|needs? firmware build|does not run on firmware|incompatible with this firmware/, 'engine-needs-firmware'],
+  [/requires? (newer )?firmware|needs? firmware build|needs firmware that is not released|does not run on firmware|incompatible with this firmware/, 'engine-needs-firmware'],
   [/[Cc]atalogue|^Card-only engines/, 'bad-catalogue'], [/^CRE3 |^FM file|^Choose an engine|^Engine file/, 'invalid-file'],
   // the answers of the unit to a card job
   [/No microSD card/, 'no-card'], [/The unit is busy/, 'unit-busy'], [/File system error/, 'card-filesystem'], [/CRC-32 mismatch/, 'card-crc'],
@@ -225,8 +226,13 @@ const countProblem = (s, cls) => { if (s && (cls === 'bad' || cls === 'warn')) c
 // The engines the packs use after step 6, read from the card; an engine that is not in the release is 'other'.
 const usedEngines = () => [...new Set((S.snapshot?.rows || []).map(curOf).filter(v => v !== 'samples')
   .map(v => S.catalogue.has(v) ? v.replace(/\.dse$/, '') : 'other'))].sort().join(' ');
-function status(s, cls) { $('status').textContent = s; $('status').className = cls || ''; countProblem(s, cls); }
-function note(s, cls) { $('note').replaceChildren(); if (s) $('note').appendChild(el('p', s, cls || '')); countProblem(s, cls); }
+// After a card job with an unknown result (S.ctx.pending) this page load sends no card job again: the card buttons stay
+// off and the note says so. Nothing is sent again and no END is sent. A reload reads the card anew.
+function status(s, cls) { if (S.ctx.pending) s = ''; $('status').textContent = s; $('status').className = cls || ''; countProblem(s, cls); }
+function note(s, cls) {
+  if (S.ctx.pending) { s = `The result of "${S.ctx.pending.what}" is not known.\nRestart the unit. Then reload this page.`; cls = 'bad'; }
+  $('note').replaceChildren(); for (const t of s ? s.split('\n') : []) $('note').appendChild(el('p', t, cls || '')); countProblem(s, cls);
+}
 const current = () => S.bootOk && S.app === fwLabel;
 // mode 'stock': go back to the Novation firmware (steps 1 to 3, then done as step 4); target() is the build the install step installs
 const stockMode = () => S.mode === 'stock';
@@ -235,7 +241,7 @@ const onTarget = () => S.bootOk && S.app === target();
 // Is a Circuit Rhythm port there now? Chrome updates the port state when the cable or the power goes.
 const present = () => !!S.access && [...S.access.inputs.values()].some(p => /circuit rhythm/i.test(p.name) && p.state === 'connected');
 const arrhythmia = () => current() || (S.fwDone && !stockMode());
-const canCard = () => present() && arrhythmia();
+const canCard = () => present() && arrhythmia() && !S.ctx.pending;
 // What the step needs before its action can run; '' when nothing is missing.
 function need() {
   if (S.step < 3 || S.step === 7 || S.busy) return '';
@@ -244,7 +250,19 @@ function need() {
   if (S.step === 3) return S.bootOk ? '' : 'This setup supports the Circuit Rhythm with bootloader 4799 only.';
   return arrhythmia() ? '' : `The unit does not run Arrhythmia ${version}. Select Back to step 1.`;
 }
+// What was read from the card belongs to the link that read it (S.cardLink). Without that link nothing is written to a
+// card, and all that came from it is forgotten: the next press only reads.
+const live = () => !!S.cardLink && S.mls?.link === S.cardLink && !S.cardLink.err;
+function dropStale() {
+  if (!S.cardLink || live()) return;
+  S.cardLink = null; S.actions = null; S.mls?.dispose(); S.mls = null;
+  S.read = { engines: false, modules: false }; S.snapshot = null; S.catalogue = new Map(); choice.clear(); engineChoice.clear(); selKey = null;
+  for (const it of itemState.values()) Object.assign(it, { state: '', cls: '', pick: false, on: false, problems: [], notes: [] });
+  if (S.step === 6) sounds();
+  note('The connection to the unit changed. Read the card again.', 'warn');
+}
 function draw() {
+  if (!S.busy) dropStale();
   for (const d of document.querySelectorAll('[data-step]')) d.hidden = +d.dataset.step !== S.step;
   count('setup-step', { step: STEP_NAMES[S.step], mode: S.mode });
   if (S.step === 7) count('setup-done', { mode: S.mode, engines: stockMode() ? '' : usedEngines() });
@@ -262,7 +280,8 @@ function draw() {
   $('stock').disabled = S.busy; $('pick').disabled = S.busy;
   drawItems();
   for (const kind of ['engines', 'modules']) { const b = $(`load-${kind}`), r = S.read[kind], n = toLoad(kind).length;
-    b.textContent = !r ? 'Read the card' : n ? `Load ${n} ${n === 1 ? kind.slice(0, -1) : kind}` : 'All up to date';
+    const open = [...itemState.values()].some(i => i.kind === kind && i.pick);   // a file the user can still tick
+    b.textContent = !r ? 'Read the card' : n ? `Load ${n} ${n === 1 ? kind.slice(0, -1) : kind}` : open ? `Load ${kind}` : 'All up to date';
     b.disabled = S.busy || (!!r && !n) || !canCard(); }
   const why = need(); $('need').textContent = why; $('need').hidden = !why || S.step === 3 && (S.fwDone || onTarget());
   $('fw-on').hidden = !current() || stockMode(); $('fw-get').hidden = current() && !stockMode();
@@ -271,9 +290,9 @@ function draw() {
   $('inst-on').hidden = !already; $('inst-how').hidden = already;
   $('back').disabled = S.busy || S.step === 1;
   $('next').hidden = S.step === 7;
-  $('next').textContent = S.step === 6 ? 'Save and continue' : 'Next';
+  $('next').textContent = S.step !== 6 ? 'Next' : S.snapshot ? 'Save and continue' : 'Read the card';
   $('next').disabled = S.busy || (S.step === 2 && !S.bootOk) || (S.step === 3 && !S.fwDone && !onTarget()) ||
-    (S.step === 5 && !S.snapshot && !canCard()) || (S.step === 6 && choice.size > 0 && !canCard());
+    ((S.step === 5 || S.step === 6) && !S.snapshot && !canCard()) || (S.step === 6 && choice.size > 0 && !canCard());
   for (const e of document.querySelectorAll('#packgrid button, #packpick select')) e.disabled = S.busy || e.dataset.off === '1' || !canCard();
   const open = present() && !!((S.crs && S.crs.link && !S.crs.link.err) || (S.mls && S.mls.link && !S.mls.link.err) || S.app != null);
   const chip = (k, v, c) => { const d = el('div', '', 'chip ' + c); d.append(el('small', k), el('b', v)); return d; };
@@ -321,6 +340,7 @@ async function connect(quiet) {   // quiet: the check when the page opens; it sh
     if (!navigator.requestMIDIAccess) { tell('This browser has no Web MIDI. Use Chrome.', 'bad'); return; }
     let access; try { access = await midi(); } catch (e) { tell('MIDI is not allowed. Allow MIDI for this page in Chrome, then select Connect again.', 'bad'); return; }
     if (S.mls) { await S.mls.dispose(); S.mls = null; S.actions = null; }
+    dropStale();
     if (!S.crs) { S.crs = new CR.Session(access, log); S.crs.onchange = () => draw(); }
     const pair = unitPair(S.crs);
     if (!pair) { tell('No unit found. Examine the USB cable and turn the unit on. Then select Connect again.', 'bad'); return; }
@@ -414,12 +434,13 @@ const onCard = (k, d) => {
 async function cardSession() {
   if (S.crs) { S.crs.close(); S.crs.onchange = null; S.crs = null; }
   if (!S.mls) {
-    S.mls = new ML.Session(await midi(), log);
-    S.mls.onchange = () => draw();
+    const mls = S.mls = new ML.Session(await midi(), log);
+    mls.onchange = () => queueMicrotask(draw);   // the link is aborted after this call
     S.actions = new ML.Actions({
       card: async () => {
-        if (!(S.mls.link && !S.mls.link.err)) { const p = unitPair(S.mls); if (!p) return null; await S.mls.open(p); }
-        return new ML.Card(S.mls.link, { onEvent: onCard, ctx: S.ctx });
+        if (mls !== S.mls) return null;
+        if (!S.cardLink && !(mls.link && !mls.link.err)) { const p = unitPair(mls); if (!p) return null; await mls.open(p); }
+        return !S.cardLink || live() ? new ML.Card(mls.link, { onEvent: onCard, ctx: S.ctx }) : null;
       },
       status, log, confirm: () => true, busy, listed: () => {},
       lost: () => { if (S.mls.link && S.mls.link.err) S.mls.close(); },
@@ -444,16 +465,26 @@ async function catalogue(build) {
     if (!r.ok) throw new Error(`${entry.file} (HTTP ${r.status})`);
     const blob = new Uint8Array(await r.arrayBuffer());
     if (cardOnly && (blob.length !== entry.size || await LL.sha256(blob) !== entry.sha256)) throw new Error(`${entry.file} (wrong file)`);
-    S.catalogue.set(entry.file, { entry, blob, asset: await LL.checkAsset(blob, entry, build, cardOnly) });
+    const asset = await LL.checkAsset(blob, entry, build, cardOnly);
+    S.catalogue.set(entry.file, { entry, blob, asset });
   }
 }
 // Steps 4 and 5: the button first reads the card and lists each file with its state; then it loads the ticked ones.
-// A file that differs from the published one is ticked: it is most likely from an earlier release.
+// A file that differs from the published one is ticked: it is most likely from an earlier release. An engine with a
+// warning for this unit is not ticked: it must not replace an engine that plays.
 const itemState = new Map();
+// What the user set for an engine: a cleared box stays cleared; a tick counts for a warned engine only if it was set on
+// this file with these warnings on the row. A default tick is not kept.
+const engineChoice = new Map();
 const moduleLabel = f => { const n = ML.nameOf(f).slice(2); return n.charAt(0).toUpperCase() + n.slice(1); };
 function item(kind, file, label, state, cls, pick, ver) {
   const old = itemState.get(`${kind}:${file}`);
-  itemState.set(`${kind}:${file}`, { kind, file, label, state, cls: cls || '', pick: !!pick, on: pick ? (old && old.pick ? old.on : true) : false, ver: ver ?? old?.ver ?? '' });
+  const asset = kind === 'engines' ? S.catalogue.get(file)?.asset : null;
+  const problems = asset?.problems || [], notes = [...new Set(asset?.warnings || [])];
+  const key = [asset?.sha256, ...problems].join('\n'), choice = engineChoice.get(file);
+  const on = kind !== 'engines' ? (old && old.pick ? old.on : true)
+    : !(choice && !choice.on) && (!problems.length || choice?.key === key);
+  itemState.set(`${kind}:${file}`, { kind, file, label, state, cls: cls || '', pick: !!pick, on: !!pick && on, problems, notes, key, ver: ver ?? old?.ver ?? '' });
   draw();
 }
 const toLoad = kind => [...itemState.values()].filter(i => i.kind === kind && i.pick && i.on);
@@ -462,8 +493,11 @@ function drawItems() {
     const ul = $(`items-${kind}`); ul.replaceChildren();
     for (const it of itemState.values()) if (it.kind === kind) {
       const li = el('li'), lab = el('label');
-      if (it.pick) { const cb = el('input'); cb.type = 'checkbox'; cb.checked = it.on; cb.disabled = S.busy; cb.onchange = () => { it.on = cb.checked; draw(); }; lab.appendChild(cb); }
-      lab.appendChild(el('b', it.label)); li.append(lab); if (kind === 'engines') li.appendChild(el('span', it.ver, 'ver')); li.appendChild(el('span', it.state, it.cls)); ul.appendChild(li);
+      if (it.pick) { const cb = el('input'); cb.type = 'checkbox'; cb.checked = it.on; cb.disabled = S.busy; cb.onchange = () => { it.on = cb.checked; if (kind === 'engines') engineChoice.set(it.file, { on: cb.checked, key: it.key }); draw(); }; lab.appendChild(cb); }
+      lab.appendChild(el('b', it.label)); li.append(lab); if (kind === 'engines') li.appendChild(el('span', it.ver, 'ver')); li.appendChild(el('span', it.state, it.cls));
+      for (const t of it.notes) li.appendChild(el('div', t, 'note info'));
+      for (const t of it.problems.length ? [...it.problems, LL.SAMPLES] : []) li.appendChild(el('div', t, 'note'));
+      ul.appendChild(li);
     }
   }
 }
@@ -481,17 +515,18 @@ async function cardReady(again) {
   const stop = t => { note(t, 'bad'); draw(); return null; };
   let actions;
   try { actions = await cardSession(); } catch (e) { return stop(`MIDI is not allowed. Allow MIDI for this page. ${again}`); }
-  if (S.ctx.pending) { const r = await actions.reconcile(); if (!r.ok || S.ctx.pending) return stop(`The last card job has an unknown result. Turn the unit off and on. ${again}`); }
   const u = await actions.act('Check unit', c => ML.checkUnit(c));
   if (!u.ok) return stop(`No unit found. Examine the USB cable. ${again}`);
   if (!u.value.ok) return stop(u.value.text);
-  S.build = u.value.v.app.build;
+  S.build = u.value.v.app.build; S.cardLink = S.mls.link;
   try { await catalogue(S.build); } catch (e) { return stop(`Cannot download ${e.message}. Examine the internet connection. ${again}`); }
   const snap = await scan(actions);
   if (!snap || snap.flags) return stop(`The card cannot be read. Turn the unit off and on. ${again}`);
+  if (S.read.engines) engineStates();   // the engine list was read again: its rows follow
   return actions;
 }
 function engineStates() {
+  for (const [key, it] of itemState) if (it.kind === 'engines' && it.pick && !S.catalogue.has(it.file)) itemState.delete(key);
   for (const [file, it] of S.catalogue) {
     const row = S.snapshot.rows.find(r => r.type === 2 && r.file.toLowerCase() === file), st = LL.engineState(row, it.asset);
     const name = it.entry.name, ver = it.asset.version;   // the version this setup loads
@@ -506,7 +541,17 @@ async function engines() {
     note('Reading the card...'); const actions = await cardReady(again); if (!actions) return;
     note(''); engineStates(); S.read.engines = true; status('Card read.', 'ok'); draw(); return;
   }
-  const actions = S.actions, jobs = toLoad('engines'); let n = 0;
+  const actions = S.actions, ticked = toLoad('engines');
+  // Directly before the write: the warnings for the unit that is connected now.
+  const u = await actions.act('Check unit', c => ML.checkUnit(c));
+  if (!u.ok || !u.value.ok) { note(u.ok ? u.value.text : `No unit found. Examine the USB cable. ${again}`, 'bad'); draw(); return; }
+  S.build = u.value.v.app.build;
+  for (const it of S.catalogue.values()) it.asset = { ...it.asset, ...LL.assess(it.blob, it.entry, S.build, true) };
+  engineStates();
+  const jobs = toLoad('engines'), changed = ticked.filter(t => { const now = itemState.get(`engines:${t.file}`); return now?.pick && !now.on; });
+  const left = changed.length ? `Not loaded, because its warning is new: ${changed.map(c => c.label).join(', ')}. Read its row, then tick it.` : '';
+  if (!jobs.length) { note(left, 'warn'); draw(); return; }
+  let n = 0;
   for (const j of jobs) {
     const it = S.catalogue.get(j.file); n++;
     item('engines', j.file, j.label, 'loading...', 'busy', true);   // the version stays
@@ -516,7 +561,7 @@ async function engines() {
     if (!r.ok) { item('engines', j.file, j.label, 'not loaded', 'bad', true); note(`${j.label} did not load. ${again}`, 'bad'); return; }
   }
   if (!(await scan(actions))) { note(`The card cannot be read. ${again}`, 'bad'); draw(); return; }
-  engineStates(); status('Engines loaded.', 'ok'); note('Done.', 'ok'); draw();
+  engineStates(); status('Engines loaded.', 'ok'); note(left || 'Done.', left ? 'warn' : 'ok'); draw();
 }
 let moduleBlobs = null;
 async function publishedModules() {
@@ -562,12 +607,13 @@ async function modules() {
     note(''); if (!(await readModules(actions))) { note(`The modules on the card cannot be read${S.moduleError ? ` (${S.moduleError})` : ''}. ${again}`, 'bad'); draw(); return; }
     S.read.modules = true; status('Card read.', 'ok'); draw(); return;
   }
+  const actions = S.actions;
   let blobs; try { blobs = await publishedModules(); } catch (e) { note(`Cannot download ${e.message}. ${again}`, 'bad'); draw(); return; }
   const picked = toLoad('modules'), replace = picked.filter(i => i.cls === 'warn');
   // the module planner deletes a published module that is not in its list (a moved module): list the up-to-date ones too
   const keep = [...itemState.values()].filter(i => i.kind === 'modules' && i.state === 'up to date');
   let want = [...keep, ...picked].map(i => blobs.get(i.file));
-  const m = await S.actions.act('Load the modules', async c => {
+  const m = await actions.act('Load the modules', async c => {
     for (const i of replace) { item('modules', i.file, i.label, 'replacing...', 'busy', true); await c.del(ML.nameOf(i.file)); }   // the other version goes first
     let jobs = null;
     for (let tries = 0; tries <= want.length && !jobs; tries++) {
@@ -589,11 +635,11 @@ async function modules() {
     return jobs.length;
   });
   if (!m.ok) { note(`The modules did not load${m.error ? ` (${m.error.message})` : ''}. ${again}`, 'bad'); draw(); return; }
-  if (!(await readModules(S.actions)) || !(await scan(S.actions))) { note(`The card cannot be read. ${again}`, 'bad'); draw(); return; }
+  if (!(await readModules(actions)) || !(await scan(actions))) { note(`The card cannot be read. ${again}`, 'bad'); draw(); return; }
   status('Modules loaded.', 'ok'); note('Done.', 'ok'); draw();
 }
 // a read or a load holds the page busy from start to end: the buttons stay disabled and the Job box shows it
-const held = f => async () => { if (S.busy) return; S.hold = true; busy(true); try { await f(); } finally { S.hold = false; busy(false); } };
+const held = f => async () => { if (S.busy) return; dropStale(); S.hold = true; busy(true); try { await f(); } finally { S.hold = false; busy(false); } };
 $('load-engines').onclick = held(engines);
 $('load-modules').onclick = held(modules);
 // Step 6 needs the card read; when steps 4 and 5 were skipped, it reads it here.
@@ -619,6 +665,7 @@ const valOf = r => choice.has(rowKey(r)) ? choice.get(rowKey(r)) : curOf(r);
 const engineLabel = v => v === 'samples' ? 'Samples' : (S.catalogue.get(v)?.entry.name || v.replace(/\.dse$/, ''));
 function sounds() {
   const box = $('sounds'); box.replaceChildren(); note('');
+  if (!S.snapshot) { $('packgrid').replaceChildren(); $('packpick').replaceChildren(); return; }
   const rows = S.snapshot ? S.snapshot.rows : [];
   const files = [...S.catalogue.keys()].filter(engineOk);
   const packs = rows.filter(r => r.type === 1 && r.pad), d = rows.find(r => r.type === 3);
@@ -655,8 +702,9 @@ async function saveSounds() {
     if (!r) { choice.delete(key); continue; }
     if (v === curOf(r)) { choice.delete(key); continue; }
     const name = v === 'samples' ? null : LL.engineName(v);
-    const res = await S.actions.act('Save the engine choice', c => LL.pointer(c, r, name, S.snapshot));
-    const snap = res.ok ? await scan(S.actions) : null;
+    const actions = S.actions;
+    const res = await actions.act('Save the engine choice', c => LL.pointer(c, r, name, S.snapshot));
+    const snap = res.ok ? await scan(actions) : null;
     if (!snap) { note('Not saved. Select Save and continue again.', 'bad'); sounds(); return false; }
     choice.delete(key);
   }
@@ -666,7 +714,8 @@ async function saveSounds() {
 // ---- navigation: 1 file, 2 connect, 3 install, 4 engines, 5 modules, 6 engine per pack, 7 done (back to stock: 1, 2, 3, 7)
 $('next').onclick = async () => {
   if (S.busy) return;
-  if (S.step === 5) return goSounds();
+  dropStale();
+  if (S.step === 5 || (S.step === 6 && !S.snapshot)) return goSounds();
   if (S.step === 1) S.step = 2;
   else if (S.step === 2) { if (onTarget() || S.payload) S.step = 3; else { S.step = 1; note(stockMode() ? 'Download and select the Novation firmware file.' : `The unit needs Arrhythmia ${version}. Download and select the Novation firmware file.`, 'warn'); draw(); return; } }
   else if (S.step === 3) S.step = stockMode() ? 7 : 4;

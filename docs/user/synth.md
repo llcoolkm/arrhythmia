@@ -25,8 +25,8 @@ when the pack loads: at power-on and at a pack change. The firmware contains no 
 plays the samples of the pack.
 
 **Upgrading from 0.3.2:** update the firmware first, then replace `fm.dse` 2.1.0 with 3.0.1. `fm.dse` 3.0.1 needs
-firmware build 7466 or later. The loader and `tools/module.py` refuse to install it on an earlier build. Firmware 0.3.2
-refuses it and the pack plays samples.
+firmware build 7466 or later. On an earlier build the loader shows a warning and `tools/module.py` refuses to install it.
+Firmware 0.3.2 refuses it and the pack plays samples.
 
 **Upgrading from 0.3.1:** update the firmware first, then replace `fm.dse` 2.0.0 with 3.0.1. The loader and
 `tools/module.py` refuse to install any engine file on firmware below build 7400. `fm.dse` 2.0.0 still loads

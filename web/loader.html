@@ -43,6 +43,7 @@ select, input[type=text] { padding:6px; max-width:100%; background:var(--bg); co
          border:1px solid var(--line); border-radius:6px; }
 input[type=text] { width:9em; text-transform:lowercase; }
 .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+.row > .full { flex-basis:100%; }
 input.include { width:18px; height:18px; margin:0; accent-color:#2b5fb4; }
 .state { color:var(--muted); }
 .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
@@ -385,7 +386,7 @@ class Card {
     try { return await fn(); }
     catch (e) {
       if (!(e instanceof CardError) || LOST.includes(e.kind)) {
-        this.ctx.pending = intent;
+        this.ctx.pending = { ...intent, link: this.link };   // the session that observed the job
         const text = e.kind === 'running' ? e.message : `${e.message} The outcome is unknown: the card can have ` +
           'changed. Nothing more is sent. Select Check status.';
         throw new CardError(e.kind === 'running' ? 'running' : 'unknown', text, e.st);
@@ -482,13 +483,18 @@ class Card {
     if (st.state === CW_JOB)
       return { running: true, text: `A card job (${JOB[st.job] || st.job}) still runs on the unit. If the sequencer ` +
                'plays, stop playback. Then select Check status again.' };
-    if (st.state === CW_STAGE && p && p.chunked) {
+    if (st.state === CW_STAGE && p && p.chunked && p.link === this.link) {
       // A chunked engine install ends its own session (the next putChunked would do the same first): no restart needed.
+      // After a reconnect the staged session can be another writer's: no END, the text below.
       await this.must(enc.end(), 'End');
       this.ctx.pending = null; this.ctx.needsScan = true;
       return { done: true, text: 'A staged chunked engine install was left on the unit and is now ended; the old file on the card is unchanged until a commit. Scan the card to examine the result before another write.' };
     }
     if (st.state === CW_STAGE) return { running: true, text: 'A staged card operation remains. Restart the unit, reconnect, then scan the card before writing again.' };
+    // END only for a finished write job that fits this page's own pending write, seen by the session that observed it: after
+    // a reconnect it can be another writer's job. A scan, list or verify reads the status only.
+    if (st.state === CW_DONE && ['write', 'engine-write'].includes(p?.op) && p.link === this.link && st.job === J_WRITE && st.size === p.size)
+      await this.must(enc.end(), 'End');
     this.ctx.pending = null; this.ctx.needsScan = true;
     return { done: true, text: 'No card job is running. Scan the card to examine the result before another write.' };
   }
@@ -914,40 +920,72 @@ const CHUNK = 15104;
 const chunkedBuild = appBuild => Number.isInteger(CRE3USB.policy.usb_chunked_min_app_build) && Number.isInteger(appBuild) && appBuild >= CRE3USB.policy.usb_chunked_min_app_build;
 const cardOnlyText = (size,file) => `The engine file is ${size} bytes, above the USB limit of ${CRE3USB.policy.usb_max_bytes} of this firmware. Copy ${file} to the engines folder of the card with a card reader` +
  (Number.isInteger(CRE3USB.policy.usb_chunked_min_app_build) ? `, or install firmware build ${CRE3USB.policy.usb_chunked_min_app_build} or newer, which takes it over USB.` : '.');
+// The checks inform. The unit's firmware checks each engine file when it loads it and plays samples if it cannot
+// use it. Refused here: what the write cannot do, and a catalogue download that is not the catalogue's bytes.
+const SAMPLES = 'The unit may play samples instead.';
+// The facts and problems of a file whose bytes are already checked, for a build: the page asks again when the unit changes.
+function assess(blob,entry,appBuild,large=false) {
+ const asset=checkEngine(blob,appBuild,large);
+ if(entry && asset.format!=='CRE3') asset.problems.push('Catalogue engines must use CRE3.');
+ else if(entry && (asset.kind!==entry.kind || asset.version!==entry.version)) asset.problems.push('The kind or version in the file differs from the catalogue.');
+ return asset;
+}
 async function checkAsset(blob,entry,appBuild,large=false) {
- const asset=checkEngine(blob,appBuild,large), digest=await sha256(blob);
- if(entry && asset.format!=='CRE3') fail('Catalogue engines must use CRE3.');
- if(entry && (blob.length!==entry.size || digest!==entry.sha256 || asset.kind!==entry.kind || asset.version!==entry.version)) fail('Engine download does not match its catalogue identity. Nothing written.');
- return {...asset,sha256:digest};
+ const digest=await sha256(blob);
+ if(entry && (blob.length!==entry.size || digest!==entry.sha256)) fail('Engine download does not match its catalogue identity. Nothing written.');
+ return {...assess(blob,entry,appBuild,large),sha256:digest};
 }
 function version(b) {
  b >>>= 0;
  return (b & 0xFF000000) >>> 0 === 0x80000000 ? [b >>> 16 & 255, b >>> 8 & 255, b & 255] : null;
 }
 const versionText = b => { const v = version(b); return v ? v.join('.') : 'unknown version'; };
+// Returns the facts of the file and, in problems, the reasons why the unit may not play it.
 function checkEngine(b, appBuild = CRE3USB.policy.minimum_app_build, large = false) {
- if (!(b instanceof Uint8Array) || b.length < 35 || b.length > (large ? CRE3USB.policy.file_max_bytes : ML.MOD_MAX)) fail('Engine file has an invalid size.');
+ if (!(b instanceof Uint8Array) || b.length > (large ? CRE3USB.policy.file_max_bytes : ML.MOD_MAX)) fail('Engine file has an invalid size.');
+ if (!b.length) fail('The engine file is empty.');
+ if (b.length < 64) fail('The engine file is too short to hold an engine header.');
  const d = new DataView(b.buffer, b.byteOffset, b.byteLength), u = o => d.getUint32(o, true);
+ if (u(0) !== 0x33455243 && u(0) !== 0x32455243) fail('This is not an engine file.');
  const production = appBuild >= CRE3USB.policy.minimum_app_build;
  const cre3Firmware=appBuild>=(CRE3USB.policy.cre2_refused_from_app_build || CRE3USB.policy.minimum_app_build);
+ const problems=[];
+ // The newest firmware that a part of the file needs; null: no released firmware has it. One line for the user.
+ const gates=[], needs=from=>{if(!(appBuild>=from)) gates.push(from ?? null);};
  if (u(0) === 0x33455243) {
-  if (!production) fail(`CRE3 engine files require firmware ${CRE3USB.policy.release_version} or newer.`);
-  const asset=CRE3USB.check(b);
-  if(b[46]>32 && !(appBuild>=CRE3USB.policy.sound_slots_over_32_from_app_build)) fail(`CRE3 check 7: ${b[46]} sound slots need firmware build ${CRE3USB.policy.sound_slots_over_32_from_app_build || 'a later release'} or newer; firmware ${CRE3USB.policy.release_version} takes at most 32.`);
-  if(b[6]>=2 && !(appBuild>=CRE3USB.policy.format_minor_2_from_app_build)) fail(`CRE3 check 1: format minor 2 needs firmware build ${CRE3USB.policy.format_minor_2_from_app_build || 'a later release'} or newer; firmware ${CRE3USB.policy.release_version} refuses it and plays samples.`);
-  const kinds=Array.from({length:b[26]},(_,i)=>b[64+8*b[25]+8*i]),tools=kinds.includes(0x17);
-  const fm3=u(20)===0x302 || kinds.some(k=>k===0x07 || (k&15)>7);
-  if(fm3 && !(appBuild>=CRE3USB.policy.fm3_from_app_build)) fail(`CRE3 check 3: FM shaped sounds (queue ABI 0x302, the sound descriptor and set records) need firmware build ${CRE3USB.policy.fm3_from_app_build || 'a later release'} or newer; firmware ${CRE3USB.policy.release_version} refuses it and plays samples.`);
-  if(tools && !(appBuild>=CRE3USB.policy.step_tools_from_app_build)) fail(`CRE3 check 17: step tool records need firmware build ${CRE3USB.policy.step_tools_from_app_build || 'a later release'} or newer; firmware ${CRE3USB.policy.release_version} refuses them.`);
-  if(asset.uiCapabilities && appBuild<(CRE3USB.policy.ui_minimum_app_build || CRE3USB.policy.minimum_app_build)) fail('This engine requires newer firmware for its controls.');
-  return {...asset,version:versionText(asset.build)};
+  needs(CRE3USB.policy.minimum_app_build);
+  let asset;
+  try {asset=CRE3USB.check(b);}
+  catch(e) {
+   if(!(e instanceof ML.CardError)) throw e;
+   problems.push(e.message);
+   asset={format:'CRE3',size:b.length,crc:ML.crc32(b),build:u(28),kind:b[24],abi:u(20),base:u(16),bodyCRC:u(12),headerCRC:u(60),
+    declaredCycles:u(52),uiCapabilities:b[27],staticEligible:false,runtimeReady:'not checked',deviceAdmissible:false,warnings:[]};
+  }
+  if(b[24]>127) problems.push(`Engine class ${b[24]} is experimental (128 to 255).`);
+  if(b[46]>32) needs(CRE3USB.policy.sound_slots_over_32_from_app_build);
+  if(b[6]>=2) needs(CRE3USB.policy.format_minor_2_from_app_build);
+  if(b[6]>=3) needs(CRE3USB.policy.format_minor_3_from_app_build);
+  const kinds=Array.from({length:b[26]},(_,i)=>b[64+8*b[25]+8*i]);
+  if(u(20)===0x302 || kinds.some(k=>[0x07,0x28,0x29,0x2A,0x2B,0x1C].includes(k))) needs(CRE3USB.policy.fm3_from_app_build);
+  if(kinds.includes(0x17)) needs(CRE3USB.policy.step_tools_from_app_build);
+  if(b[27]) needs(CRE3USB.policy.ui_minimum_app_build || CRE3USB.policy.minimum_app_build);
+  if(b[6]>3) needs();   // a format that no policy names
+  if(gates.length) {
+   const later=gates.includes(null), H=b[4]|b[5]<<8;
+   // Check 1 is hidden only for a newer format number in a header that is valid in every other field that check 1 reads.
+   const whole=!b[7] && H>=64+8*(b[25]+b[26]) && H<=4096 && !(H%4) && b.length===H+3*u(8);
+   if(later && b[6]>=3 && whole && problems[0]?.startsWith('CRE3 check 1:')) problems.shift();
+   problems.push(later?'This engine needs firmware that is not released yet.':`This engine needs firmware build ${Math.max(...gates)} or newer.`);
+  }
+  return {...asset,version:versionText(asset.build),problems};
  }
- if (u(0) === 0x32455243 && cre3Firmware) fail(`FM 1.0.0 (CRE2) does not run on firmware ${production?CRE3USB.policy.release_version:(CRE3USB.policy.cre2_refusal_release || CRE3USB.policy.release_version)}. Install fm.dse 2.1.0.`);
- if (u(0) !== 0x32455243 || !u(4) || u(4) > 0x2000 || b.length !== 32 + 3 * u(4)) fail('FM file has an invalid header or length.');
- if (u(12) !== 0x207 || u(16) !== 0xFE80B6B5 || u(20) !== 1 || u(28) !== 0) fail('FM file is incompatible with this firmware.');
- if (ML.crc32(b.subarray(32)) !== u(8)) fail('FM file is damaged (body CRC mismatch).');
- if (u(24) !== 0x80010000 || b.length !== 14906 || ML.crc32(b) !== 0x2EB146FE) fail('FM file differs from this loader’s published 1.0.0 release.');
- return { size:b.length, crc:ML.crc32(b), build:u(24), version:versionText(u(24)), kind:u(20), abi:u(12), base:u(16) };
+ if (cre3Firmware) problems.push(`FM 1.0.0 (CRE2) does not run on firmware ${production?CRE3USB.policy.release_version:(CRE3USB.policy.cre2_refusal_release || CRE3USB.policy.release_version)}. Install fm.dse 2.1.0.`);
+ else if (!u(4) || u(4) > 0x2000 || b.length !== 32 + 3 * u(4)) problems.push('FM file has an invalid header or length.');
+ else if (u(12) !== 0x207 || u(16) !== 0xFE80B6B5 || u(20) !== 1 || u(28) !== 0) problems.push('FM file is incompatible with this firmware.');
+ else if (ML.crc32(b.subarray(32)) !== u(8)) problems.push('FM file is damaged (body CRC mismatch).');
+ else if (u(24) !== 0x80010000 || b.length !== 14906 || ML.crc32(b) !== 0x2EB146FE) problems.push('FM file differs from this loader’s published 1.0.0 release.');
+ return { size:b.length, crc:ML.crc32(b), build:u(24), version:versionText(u(24)), kind:u(20), abi:u(12), base:u(16), problems };
 }
 function frame(r, sub, nonce) {
  const len = sub === 0x11 ? 15 : 208;
@@ -1025,6 +1063,28 @@ async function scan(card, nonce) {
   if(index>64) throw new ML.CardError('invalid','Too many card scan records.');
  }
 }
+const W_CRC = 7, W_MODULE = 8, ST_JOB = 2, J_WRITE = 1;
+function engineRefusal(e) {
+ if(e instanceof ML.CardError && (e.st?.answer===W_MODULE || e.st?.result===W_MODULE)) e.message=e.message.replace('not a valid module','not a valid engine file');
+ return e;
+}
+// The handover of a chunk (10 16, or the commit 03 of the last one). A refusal after the first chunk starts a job that
+// removes the partial file (cardwrite.c cw_chunk): wait for it, so that card.run can send End. The refusal is shown.
+async function handOver(card, request, what) {
+ try {return await card.must(request, what);}
+ catch(e) {
+  const st=e.st;
+  if(!st || st.state!==ST_JOB || st.job!==J_WRITE || ![W_MODULE,W_CRC].includes(st.answer)) throw e;
+  engineRefusal(e);
+  try {await card.wait(what, J_WRITE);}
+  catch(w) {
+   if(w instanceof ML.CardError && w.kind==='failed' && card.state===3) throw e;
+   if(w instanceof ML.CardError) w.message=`${e.message} ${w.message}`;   // the refusal first, then why it is unknown
+   throw w;
+  }
+  throw e;
+ }
+}
 async function put(card, blob, appBuild, options={}) {
  const name=engineName(options.file || 'fm.dse');
  if(blob.length>CRE3USB.policy.usb_max_bytes) return putChunked(card, blob, appBuild, name, options);
@@ -1044,7 +1104,8 @@ async function put(card, blob, appBuild, options={}) {
    },card.o.replyMs);
    if(!back || blob.subarray(off,off+32).some((x,i)=>x!==back[i])) throw new ML.CardError('unknown','Engine transfer did not read back correctly.');
   }
-  await card.must(ML.enc.commit(),'Save engine'); await card.wait('Save engine',1);
+  try {await card.must(ML.enc.commit(),'Save engine');} catch(e) {throw engineRefusal(e);}
+  await card.wait('Save engine',1);
   await card.must(enc.engineVerify(name),'Verify engine'); const st=await card.wait('Verify engine',4);
   if(st.size!==asset.size || st.info!==asset.crc) throw new ML.CardError('unknown','Engine on the card differs from the intended file.');
   await card.must(ML.enc.end(),'End'); return asset;
@@ -1082,18 +1143,18 @@ async function putChunked(card, blob, appBuild, name, options) {
    }
    await readBack(card, part, base);
    if(base+part.length===blob.length) break;
-   await card.must(enc.chunk(),'Save engine chunk');
+   await handOver(card,enc.chunk(),'Save engine chunk');
    const t0=Date.now();
    for(;;) {
     const st=await card.req(ML.enc.status(),'Save engine chunk');
     if(st.state===1 && st.got===base+part.length) break;
-    if(st.state===3) throw new ML.CardError('failed',`Save engine chunk failed. ${ML.RESULT[st.result] || st.result}${st.fr?` (FatFs code ${st.fr})`:''} The old ${name}.dse is unchanged.`,st);
+    if(st.state===3) throw engineRefusal(new ML.CardError('failed',`Save engine chunk failed. ${ML.RESULT[st.result] || st.result}${st.fr?` (FatFs code ${st.fr})`:''} The old ${name}.dse is unchanged.`,st));
     if(st.state!==2) throw new ML.CardError('unknown','The engine transfer state changed.',st);
     if(Date.now()-t0>=card.o.jobMs) throw new ML.CardError('running','Save engine chunk: the job still runs. Stop playback, then select Check status.',st);
     await new Promise(r=>setTimeout(r,card.o.pollMs));
    }
   }
-  await card.must(ML.enc.commit(),'Save engine'); await card.wait('Save engine',1);
+  await handOver(card,ML.enc.commit(),'Save engine'); await card.wait('Save engine',1);
   await card.must(enc.engineVerify(name),'Verify engine'); const st=await card.wait('Verify engine',4);
   if(st.size!==asset.size || st.info!==asset.crc) throw new ML.CardError('unknown','Engine on the card differs from the intended file.');
   await card.must(ML.enc.end(),'End'); return asset;
@@ -1111,7 +1172,7 @@ async function pointer(card,row,fm,snapshot) {
   await card.must(enc.pointer(row.selector,fm),'Save pack instrument'); await card.wait('Save pack instrument',1); await card.must(ML.enc.end(),'End');
  });
 }
-return {enc,engineName,sha256,catalogue,checkAsset,version,versionText,checkEngine,frame,decodeRow,validateSnapshot,writable,engineState,scan,put,remove,pointer,CHUNK,chunkedBuild,cardOnlyText};
+return {enc,engineName,sha256,catalogue,checkAsset,assess,version,versionText,checkEngine,frame,decodeRow,validateSnapshot,writable,engineState,scan,put,remove,pointer,CHUNK,chunkedBuild,cardOnlyText,SAMPLES};
 })();
 /* LLCORE END */
 
@@ -1149,15 +1210,36 @@ function refreshLoader() {
  for(const b of document.querySelectorAll('button[data-loader-write]')) b.disabled=!ready || ctx.needsScan || !snapshot || !!snapshot.flags || b.dataset.valid!=='1';
  $('engine-file').disabled=running;
 }
-// Official catalogue engines are selected by default; skipEngines holds the ones the user cleared.
-const skipEngines=new Set();
+// Official catalogue engines are selected by default, but not one with a warning for this unit: it must not replace
+// an engine that plays. engineChoice holds what the user set: a cleared box stays cleared; a tick counts for a warned
+// engine only if it was set on this file with these warnings on the row.
+const engineChoice=new Map();
+const choiceKey=(item,shown)=>[item.asset?.sha256,...shown].join('\n');
+// The problems of a file are those for the unit that is connected now.
+function recheck(item) {
+ if(item.blob && item.asset) item.asset={...item.asset,...LL.assess(item.blob,item.origin==='local'?null:item.entry,appBuild ?? CRE3USB.policy.minimum_app_build,true)};
+}
+function included(file,item) {
+ const choice=engineChoice.get(file);
+ if(choice && !choice.on) return false;
+ if(appBuild===undefined || appBuild===null) return true;
+ recheck(item);
+ return !item.asset?.problems?.length || choice?.key===choiceKey(item,item.asset.problems);
+}
+// Notes are about the file and do not change what plays; warnings can. One on each line.
+function noteEngine(t,asset) { for(const note of new Set(asset?.warnings || [])) line(t,note,'state full'); }
+function warnEngine(t,asset) {
+ noteEngine(t,asset);
+ if(!asset?.problems?.length) return;
+ for(const problem of [...asset.problems,LL.SAMPLES]) line(t,problem,'warn full');
+}
 function officialEngine(item) { return item.origin==='catalogue' && item.entry.status==='official'; }
 // Selected official engines that are not on the card, or differ from the catalogue file.
 function officialPending() {
  if(!snapshot || snapshot.flags) return [];
  const out=[];
  for(const [file,item] of engineFiles) {
-  if(!officialEngine(item) || skipEngines.has(file) || item.error || !item.asset || !item.blob) continue;
+  if(!officialEngine(item) || !included(file,item) || item.error || !item.asset || !item.blob) continue;
   if(item.cardOnly && !LL.chunkedBuild(appBuild)) continue;
   const row=snapshot.rows.find(r=>r.type===2 && r.file.toLowerCase()===file);
   if(LL.engineState(row,item.asset).action!=='Remove from card') out.push([file,item]);
@@ -1168,8 +1250,12 @@ let sendingWhat='';   // the file in transfer, for the progress line
 async function putAll() {
  const jobs=officialPending(); if(!jobs.length) return;
  if(!window.confirm(`Put ${jobs.map(([f,i])=>`${f} ${i.entry.version}`).join(', ')} on the card?`)) return;
- let done=0;
+ let done=0,skipped=0;
  for(const [file,item] of jobs) {
+  // again directly before the write: the unit or the file can have changed since the list was made
+  if(engineFiles.get(file)!==item || !included(file,item)) {
+   log(`${file} not written: its file or its warnings changed. Read its row, then select it again.`,'warn');skipped++;continue;
+  }
   status(`Engine ${done+1} of ${jobs.length}: ${file}`);sendingWhat=`${file} (${done+1} of ${jobs.length})`;
   const result=await act(`Put ${file} on card`,c=>LL.put(c,item.blob,appBuild,{file,entry:item.entry}));
   sendingWhat='';
@@ -1179,7 +1265,7 @@ async function putAll() {
   }
   done++;
  }
- await scan();status(`${done} engine${done===1?'':'s'} written and verified. Choose an engine for each pack.`,'ok');
+ await scan();status(`${done} engine${done===1?'':'s'} written and verified. `+(skipped?`${skipped} not written: see the log.`:'Choose an engine for each pack.'),skipped?'warn':'ok');
 }
 function cardMatches(item,row) {
  return !!item && !!row && !item.error && row.compatible===1 && row.size===item.entry.size && row.kind===item.cardKind && row.crc===item.cardCrc;
@@ -1247,13 +1333,13 @@ async function takeEngineFile(file) {
   if(!/\.dse$/i.test(file.name)) throw new ML.CardError('invalid','Choose a .dse engine file.');
   const large=file.size>CRE3USB.policy.usb_max_bytes && file.size<=CRE3USB.policy.file_max_bytes;
   if(large && !LL.chunkedBuild(appBuild)) throw new ML.CardError('invalid',`The engine file is ${file.size} bytes, above the USB limit of ${CRE3USB.policy.usb_max_bytes}. It installs from the card only: copy it to the engines folder with a card reader.`+(appBuild===undefined || appBuild===null?' Firmware with chunked installs takes it over USB: connect the unit first.':''));
-  if(file.size<64 || file.size>(large?CRE3USB.policy.file_max_bytes:CRE3USB.policy.usb_max_bytes)) throw new ML.CardError('invalid','The engine file is outside the USB size limit.');
+  if(!file.size) throw new ML.CardError('invalid','The engine file is empty.');
+  if(file.size>(large?CRE3USB.policy.file_max_bytes:CRE3USB.policy.usb_max_bytes)) throw new ML.CardError('invalid','The engine file is outside the USB size limit.');
   const name=LL.engineName(file.name)+'.dse',blob=new Uint8Array(await file.arrayBuffer());
   const asset=await LL.checkAsset(blob,null,appBuild ?? CRE3USB.policy.minimum_app_build,large);
-  if(asset.format!=='CRE3') throw new ML.CardError('invalid','Local engine files must use CRE3.');
   const entry={file:name,name:name,sha256:asset.sha256,size:blob.length,kind:asset.kind,version:asset.version,author:'Not supplied',licence:'Not supplied',status:'not reviewed'};
   engineFiles.set(name,{entry,asset,blob,origin:'local'});
-  $('engine-local-status').textContent=name+': checked, not reviewed. DSP code will run on the unit.';
+  $('engine-local-status').textContent=name+(asset.problems.length?': has warnings':': checked')+', not reviewed. DSP code will run on the unit.';
   showEngines();refreshLoader();
  } catch(e) {$('engine-local-status').textContent=e.message;status(e.message,'bad');}
 }
@@ -1326,16 +1412,19 @@ function showEngines() {
  const box=$('engines');box.replaceChildren();
  if(!engineFiles.size) line(box,'The engine catalogue is unavailable. You can choose a local .dse file.');
  for(const [file,item] of engineFiles) {
+  recheck(item);
   const entry=item.entry,row=snapshot?.rows.find(r=>r.type===2 && r.file.toLowerCase()===file),t=el('div',null,'row');
   // no unit yet: the firmware build is unknown, so no build check applies; name and version only
   if(officialEngine(item) && (appBuild===undefined || appBuild===null)) {
-   const cb=el('input');cb.type='checkbox';cb.checked=!skipEngines.has(file);cb.dataset.engineInclude=file;cb.setAttribute('aria-label',`Put ${entry.name} on the card`);cb.className='include';
-   cb.onchange=()=>{if(cb.checked)skipEngines.delete(file);else skipEngines.add(file);refreshLoader();};
-   t.title=`${file} · ${entry.author} · ${entry.licence}`;t.append(cb,el('strong',entry.name),el('span',entry.version));box.appendChild(t);continue;
+   const cb=el('input');cb.type='checkbox';cb.checked=included(file,item);cb.dataset.engineInclude=file;cb.setAttribute('aria-label',`Put ${entry.name} on the card`);cb.className='include';
+   const key=choiceKey(item,[]);   // this row shows no warning
+   cb.onchange=()=>{engineChoice.set(file,{on:cb.checked,key});refreshLoader();};
+   t.title=`${file} · ${entry.author} · ${entry.licence}`;t.append(cb,el('strong',entry.name),el('span',entry.version));noteEngine(t,item.asset);box.appendChild(t);continue;
   }
   if(officialEngine(item) && !item.error && item.asset && !(item.cardOnly && !LL.chunkedBuild(appBuild))) {
-   const cb=el('input');cb.type='checkbox';cb.checked=!skipEngines.has(file);cb.dataset.engineInclude=file;cb.setAttribute('aria-label',`Put ${entry.name} on the card`);cb.className='include';
-   cb.onchange=()=>{if(cb.checked)skipEngines.delete(file);else skipEngines.add(file);refreshLoader();};t.appendChild(cb);
+   const cb=el('input');cb.type='checkbox';cb.checked=included(file,item);cb.dataset.engineInclude=file;cb.setAttribute('aria-label',`Put ${entry.name} on the card`);cb.className='include';
+   const key=choiceKey(item,item.asset.problems || []);   // the warnings on this row
+   cb.onchange=()=>{engineChoice.set(file,{on:cb.checked,key});refreshLoader();};t.appendChild(cb);
   }
   t.appendChild(el('strong',entry.name));
   if(officialEngine(item) && !item.error && item.asset && !(item.cardOnly && !LL.chunkedBuild(appBuild))) {
@@ -1348,14 +1437,14 @@ function showEngines() {
      if(result.ok) {await scan();status(`${file} removed.`,'ok');} else {snapshot=null;showEngines();refreshLoader();}};
     t.appendChild(b);
    }
-   box.appendChild(t);continue;
+   warnEngine(t,item.asset);box.appendChild(t);continue;
   }
   line(t,`${file} · ${entry.version} · ${entry.author} · ${entry.licence} · ${entry.status}`);
   if(item.cardOnly && !LL.chunkedBuild(appBuild)) {line(t,`Card install only: ${entry.size} bytes, above the USB limit of ${CRE3USB.policy.usb_max_bytes}. Copy ${file} to the engines folder of the card with a card reader.`+(Number.isInteger(CRE3USB.policy.usb_chunked_min_app_build)?` Firmware build ${CRE3USB.policy.usb_chunked_min_app_build} or newer installs it over USB.`:''),'warn');
    if(item.error) line(t,item.error,'warn');
    else {const a=el('a','Download '+file);a.href='engines/'+file;a.download=file;t.appendChild(a);}
    if(row) { const same=cardMatches(item,row);line(t,same?'On the card · matches the catalogue file.':'A file with this name is on the card, but it differs from the catalogue file (size, kind or CRC).',same?undefined:'warn'); }
-   box.appendChild(t);continue;}
+   warnEngine(t,item.asset);box.appendChild(t);continue;}
   if(item.error || !item.asset) {line(t,item.error || item.assetError || 'Engine unavailable.','warn');box.appendChild(t);continue;}
   const state=(!snapshot || snapshot.flags)?{text:'Scan the card before writing.',action:'Put on card'}:LL.engineState(row,item.asset);line(t,state.text);
   if(item.origin==='local') line(t,'Not reviewed. This file contains DSP code.','warn');
@@ -1369,7 +1458,7 @@ function showEngines() {
    if(result.ok) {await scan();status(removing?`${file} removed.`:`${file} written and verified.`,'ok');}
    else {snapshot=null;showEngines();refreshLoader();}
   };
-  t.appendChild(b);box.appendChild(t);
+  t.appendChild(b);warnEngine(t,item.asset);box.appendChild(t);
  }
  for(const row of snapshot?.rows.filter(r=>r.type===2 && !engineFiles.has(r.file.toLowerCase())) || []) line(box,`${row.file} · on the card · not reviewed by this catalogue`,'warn');
  refreshLoader();
@@ -1510,7 +1599,7 @@ async function check() {
     if (r.ok && ctx.pending) line($('unit'), `The outcome of "${ctx.pending.what}" is unknown. Select Check status.`, 'warn');
     status(r.ok ? 'Ready.' : 'Nothing was sent to the card.', r.ok ? 'ok' : 'bad');
   });
-  if (supported) { await loadCatalogue(); showEngines(); }   // the engine checks follow the build of the connected unit
+  if (supported) { showEngines(); await loadCatalogue(); showEngines(); }   // the engine checks follow the build of the connected unit
   if (supported && !ctx.pending) await scan();
 }
 $('check').onclick = check;

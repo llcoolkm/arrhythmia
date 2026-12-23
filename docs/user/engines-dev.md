@@ -1,6 +1,6 @@
 # Engines for developers
 
-Applies to Arrhythmia 0.3.3 (firmware build 7474) and engine ABI 3. The explicit engine config declarations below require firmware 0.3.2; FM files without declarations, 2.0.0 and 2.1.0, are format minor 0 and also load on firmware 0.3.1. The loader and the tools of 0.3.2 and 0.3.3 refuse to install any engine file on firmware below build 7400. Format minor 2 needs build 7448 or later; step tools and FM shaped sounds need build 7466 or later.
+Applies to Arrhythmia 0.3.3 (firmware build 7474) and engine ABI 3. The explicit engine config declarations below require firmware 0.3.2; FM files without declarations, 2.0.0 and 2.1.0, are format minor 0 and also load on firmware 0.3.1. The tools of 0.3.2 and 0.3.3 refuse to install any engine file on firmware below build 7400. The web loader shows a warning. Format minor 2 needs build 7448 or later; step tools and FM shaped sounds need build 7466 or later.
 
 An engine is your own program for the digital signal processor (DSP) of the unit. Pluggable engines load on track 8:
 the engine renders that track. This page is the contract between an engine and the firmware: the file, the checks
@@ -122,7 +122,7 @@ All multi-byte header fields are little-endian.
   Platform 1's standard host tools accept classes 1 to 127. Ask for a class allocation before distributing an engine.
   The loader shows an unallocated class as unallocated.
 * The file grammar can represent experimental classes 128 to 255, and `inspect3` can describe them. The platform 1
-  host policy refuses them at check 16. Firmware 0.3.1 itself still accepts every nonzero class byte; this host
+  host policy refuses them at check 16. The web loader shows a warning and lets you install the file. Firmware 0.3.1 itself still accepts every nonzero class byte; this host
   restriction is not an on-device guard. Its separate engine-status publication field is seven bits, so a class
   with its high bit set cannot be reported faithfully there. The full resident class is retained separately.
 * The engine version is information only. The firmware never checks it.
@@ -204,11 +204,12 @@ Header bytes at each minor. "Same" means that the minor 0 rule applies.
 * Firmware 0.3.2 reads minors 0 and 1. Firmware 0.3.1 reads minor 0 only, and refuses a minor 1 file at check 1. The
   pack then plays samples.
 * Firmware build 7448 and later read minors 0, 1 and 2. Firmware older than build 7448 refuses a minor 2 file at check 1,
-  before it reads anything else, and the pack plays samples. The loader and `tools/module.py` do not offer a minor 2
+  before it reads anything else, and the pack plays samples. `tools/module.py` does not offer a minor 2
   file to a unit below the build named by `format_minor_2_from_app_build` in the USB policy (7448 until a release
   names its own build). A minor 2 file with a step tool record (kind 7) is not offered below the build named by
   `step_tools_from_app_build` (7466 until a release names its own build). Build 7448 refuses such a file at check 17,
-  and firmware 0.3.2 refuses every minor 2 file at check 1.
+  and firmware 0.3.2 refuses every minor 2 file at check 1. The web loader shows a warning for such a file and lets you
+  install it.
 * A minor 0 file becomes a minor 1 file by a change of +6 and of the header CRC. The body and its CRC stay the same.
   The header CRC is part of the residency key, so the unit loads the changed file once more.
 * A minor 1 file becomes a minor 2 file the same way, if it has no kind 4 record on surface 0 on a class other than
@@ -519,12 +520,21 @@ bytes, and the transmission pass must retain its integrity checks.
 | 13 | declared cycles (+52) from 1 to E, the platform budget ([Cycles per block](#cycles-per-block)) |
 | 14 | after the load: ready header MAGIC, VERSION equal to +20, word 4 equal to bits 0 to 23 of +32, word 5 equal to +44 and +45 |
 | 15 | the press size S + L is at most 24, with S computed from the actual wanted sources, 14 to 21 included (14 to 25 at format minor 2) ([How presses are staged](#how-presses-are-staged)) |
-| 16 | +27 is 0, 0x80 or 0x81; 0x80 and 0x81 require format minor 1 or 2; 0x81 requires FM class 1; class (+24) is nonzero; host policy in `check3`, `cre3_check` and the web loader also refuses classes 128 to 255 |
+| 16 | +27 is 0, 0x80 or 0x81; 0x80 and 0x81 require format minor 1 or 2; 0x81 requires FM class 1; class (+24) is nonzero; host policy in `check3` and `cre3_check` also refuses classes 128 to 255; the web loader shows a warning |
 | 17 | the control records and their placement ([Check 17](#check-17-control-records)); a kind 7 record is refused here at minor 0 and 1, on surfaces 0 and 2, and at minor 2 on firmware below build 7466 |
 | 23 | format minor 2 only, after check 17: the engine page knob records ([Check 23](#check-23-engine-page-knob-records)) |
 | 24 | format minor 2 only, after check 23: the step tool records ([Check 24](#check-24-step-tool-records)) |
 
-The loader and `module.py card engine-put` admit more than 32 sound slots only for firmware that has the wider bound (`sound_slots_over_32_from_app_build` in the USB policy). On older firmware, including 0.3.2, they refuse such a file with check 7 before any transfer.
+`module.py card engine-put` admits more than 32 sound slots only for firmware that has the wider bound (`sound_slots_over_32_from_app_build` in the USB policy). On older firmware, including 0.3.2, it refuses such a file with check 7 before any transfer. The web loader shows the firmware warning.
+
+The checks of the web loader are information. It shows each problem next to the file and lets you install it. The
+unit's firmware checks each engine file when it loads it, and plays samples if it cannot use it. The USB writer of the
+unit also refuses a file that fails a file check of that firmware. The web loader shows that answer.
+For the firmware, the web loader shows one line with no check number: "This engine needs firmware build N or newer." or
+"This engine needs firmware that is not released yet." N is the newest build that a part of the file needs. The web loader
+refuses a file only if the write cannot work: the name is not a valid `.dse` name, the file is empty, too large or too
+short for an engine header, or it is not an engine file. It also refuses a catalogue download with another size or
+SHA-256. The setup page does not tick an engine with a warning.
 
 
 * Check 5: wanted bits 14 to 21 are defined at ABI minor 0. Bits 12 and 13 need minor 1. Bits 22 to 25 are defined at format
@@ -625,16 +635,16 @@ Knobs on page 1:
   check 1. The pack plays samples.
 * Firmware 0.3.2 refuses a format minor 2 file at check 1 and plays samples. Firmware build 7448 and later read it
   ([Format version](#format-version)).
-* The loader and `tools/module.py` of 0.3.2 refuse to install any engine file on firmware below build 7400, format
-  minor 0 included. On older firmware, install the firmware first.
+* `tools/module.py` of 0.3.2 refuses to install any engine file on firmware below build 7400, format
+  minor 0 included. The web loader shows a warning. On older firmware, install the firmware first.
 * A file with +27 = 0 loads on 0.3.1 and on 0.3.2. FM 2.0.0 and 2.1.0 are such files.
 * The `check3` and `cre3_check` tools of 0.3.2 accept +27 = 0x80 and 0x81 at format minor 1. They refuse them at
-  minor 0. The tools and the loader of 0.3.1 refuse a minor 1 file at check 1. The tools and the loader of the next
+  minor 0. The tools and the loader of 0.3.1 refuse a minor 1 file at check 1. The tools of the next
   release read minor 2, and refuse to install a minor 2 file on a unit below build 7448 (below the build of
-  `format_minor_2_from_app_build`, or when the policy names none).
-* Firmware build 7448 reads minor 2 but refuses a kind 7 record at check 17. The tools and the loader refuse to install
+  `format_minor_2_from_app_build`, or when the policy names none). The web loader shows a warning.
+* Firmware build 7448 reads minor 2 but refuses a kind 7 record at check 17. The tools refuse to install
   a file with step tool records on a unit below the build of `step_tools_from_app_build` (7466), or when the policy
-  names none ([Step tools at format minor 2](#step-tools-at-format-minor-2)).
+  names none. The web loader shows a warning ([Step tools at format minor 2](#step-tools-at-format-minor-2)).
 * The config macro declarations (kind 4 surface 0) of a class other than FM are refused at format minor 2 (check 23).
   Such an engine declares its knobs 6 to 8 as sources 23 to 25 and reads those sources.
 
@@ -733,9 +743,9 @@ an engine has no code for a tool and gets no new command. Two tools exist, 0 acc
 * A tool counts as a choice: the sounds then start on page 2, and +46 (sound slots) above 16 is refused
   ([Check 24](#check-24-step-tool-records)).
 * A file with a kind 7 record needs build 7466 or later. Build 7448 refuses it at check 17 (kind 7). Firmware 0.3.2
-  refuses every minor 2 file at check 1. The tools (`tools/module.py`), the USB policy and the web loader refuse to
+  refuses every minor 2 file at check 1. The tools (`tools/module.py`) refuse to
   install such a file on firmware below the build named by `step_tools_from_app_build` in the USB policy, which is
-  7466 next to `format_minor_2_from_app_build` = 7448.
+  7466 next to `format_minor_2_from_app_build` = 7448. The web loader shows a warning.
 * Every other engine file (minor 0, minor 1, minor 2 without tool records) plays and records as before. This is a
   statement about behaviour, not about identical code. Three differences exist for such files: the recorder clears bit 30
   of the entry of each new recorded note on track 8 (a write the stock never reads); the player reads the tool records

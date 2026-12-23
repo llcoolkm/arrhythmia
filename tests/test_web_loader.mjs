@@ -101,29 +101,69 @@ assert.doesNotMatch(html,/Load now|Track 8 plays|0x10, 0x10/);
 assert.match(html,/<title>Arrhythmia: loader<\/title>/);
 assert.doesNotMatch(html,/<p class="sub">Track 8 instrument<\/p>|A card command stops a running module/);   // #206
 assert.doesNotMatch(html,/loaded with pack|Empty pads start nothing/);
-assert.throws(()=>LL.checkEngine(new Uint8Array(35)),/header/);
-const fake=new Uint8Array(35),d=new DataView(fake.buffer);d.setUint32(0,0x32455243,true);d.setUint32(4,1,true);
-assert.throws(()=>LL.checkEngine(fake, legacyBuild),/incompatible/);
-d.setUint32(12,0x207,true);d.setUint32(16,0xFE80B6B5,true);d.setUint32(20,1,true);
-assert.throws(()=>LL.checkEngine(fake, legacyBuild),/body CRC/);
+// Refused: what is not an engine file. Everything else about an engine is a warning (problems).
+assert.throws(()=>LL.checkEngine(new Uint8Array(0)),/empty/);
+assert.throws(()=>LL.checkEngine(new Uint8Array(63)),/too short/);
+assert.throws(()=>LL.checkEngine(Uint8Array.from({length:4096},(_,i)=>i*37+11)),/not an engine file/);
+assert.throws(()=>LL.checkEngine(new Uint8Array(ML.MOD_MAX+1)),/invalid size/);
+const fake=new Uint8Array(64),d=new DataView(fake.buffer);d.setUint32(0,0x32455243,true);d.setUint32(4,1,true);
+assert.match(LL.checkEngine(fake, legacyBuild).problems.join('\n'),/header or length/);
+const sized=new Uint8Array(68);sized.set(fake);new DataView(sized.buffer).setUint32(4,12,true);
+assert.match(LL.checkEngine(sized, legacyBuild).problems.join('\n'),/incompatible/);
+const s2=new DataView(sized.buffer);s2.setUint32(12,0x207,true);s2.setUint32(16,0xFE80B6B5,true);s2.setUint32(20,1,true);
+assert.match(LL.checkEngine(sized, legacyBuild).problems.join('\n'),/body CRC/);
 const upgrade = `FM 1.0.0 (CRE2) does not run on firmware ${releasePolicy.release_version}. Install fm.dse 2.1.0.`;
-assert.throws(()=>LL.checkEngine(fake), {message: upgrade});
-for(const app of [releasePolicy.cre2_refused_from_app_build,releasePolicy.minimum_app_build-1,releasePolicy.minimum_app_build])assert.throws(()=>LL.checkEngine(fake,app),{message:`FM 1.0.0 (CRE2) does not run on firmware ${app>=releasePolicy.minimum_app_build?releasePolicy.release_version:releasePolicy.cre2_refusal_release}. Install fm.dse 2.1.0.`});
-await assert.rejects(LL.put({run(){throw Error('must validate first');}},fake), {message: upgrade});
+assert.deepEqual(LL.checkEngine(fake).problems, [upgrade]);
+for(const app of [releasePolicy.cre2_refused_from_app_build,releasePolicy.minimum_app_build-1,releasePolicy.minimum_app_build])assert.deepEqual(LL.checkEngine(fake,app).problems,[`FM 1.0.0 (CRE2) does not run on firmware ${app>=releasePolicy.minimum_app_build?releasePolicy.release_version:releasePolicy.cre2_refusal_release}. Install fm.dse 2.1.0.`]);
+// A shipped engine with each defect: accepted, with the reason. Its fields are read without an error.
+const shipped=new Uint8Array(fs.readFileSync(new URL('../web/engines/formant.dse',import.meta.url)));
+const newest=releasePolicy.catalogue_app_build;
+assert.deepEqual(LL.checkEngine(shipped,newest).problems,[]);
+const fix=b=>{const v=new DataView(b.buffer),H=v.getUint16(4,true);v.setUint32(60,0,true);v.setUint32(60,ML.crc32(b.subarray(0,H)),true);return b;};
+const changed=(at,value,repair=true)=>{const c=shipped.slice();c[at]=value;return repair?fix(c):c;};
+const why=(c,build=newest)=>LL.checkEngine(c,build).problems.join('\n');
+assert.match(why(changed(shipped.length-1,shipped[shipped.length-1]^1,false)),/CRE3 check 10/);
+assert.match(why(changed(24,200)),/check 16[\s\S]*class 200 is experimental/);
+assert.equal(LL.checkEngine(changed(24,200),newest).kind,200);
+// A firmware gate is one line with the build. One build below the gate has the line, the gate build does not.
+const line=build=>`This engine needs firmware build ${build} or newer.`, lines=(c,build)=>LL.checkEngine(c,build).problems;
+for(const [c,gate] of [[changed(46,64),releasePolicy.sound_slots_over_32_from_app_build],[changed(6,2),releasePolicy.format_minor_2_from_app_build],
+  [changed(27,128),releasePolicy.minimum_app_build],[shipped,releasePolicy.minimum_app_build]]) {
+ assert.ok(lines(c,gate-1).includes(line(gate)),line(gate));
+ assert.ok(!lines(c,gate).some(p=>/needs firmware/.test(p)),`no gate at build ${gate}`);
+}
+for(const minor of [3,4]) assert.deepEqual(lines(changed(6,minor),releasePolicy.catalogue_app_build),['This engine needs firmware that is not released yet.'],`minor ${minor}`);
+// A newer format number hides check 1 only in a header that is otherwise valid.
+const damaged=(at,value)=>{const c=shipped.slice();c[6]=3;c[at]=value;return fix(c);};
+const wholeMinor3=changed(6,3);
+for(const [name,c] of [['reserved byte',damaged(7,1)],['header length not a multiple of 4',damaged(4,shipped[4]+1)],['cut file',wholeMinor3.slice(0,-3)]]) {
+ const got=LL.checkEngine(c,releasePolicy.catalogue_app_build).problems;
+ assert.match(got[0],/^CRE3 check 1:/,name);assert.equal(got[1],'This engine needs firmware that is not released yet.',name);
+}
+assert.match(why(changed(0x1A,255,false)),/CRE3 check/);      // a control count that reaches past the file
+const tiny=new Uint8Array(64);tiny.set(shipped.subarray(0,64));assert.match(why(tiny),/CRE3 check/);
 // Check status reads only cmd 10 00, even when the previous write outcome was unknown.
 const sent=[],link=new ML.Link(m=>{sent.push([...m]);link.feed(Uint8Array.from([...ML.PRE,0x10,0,1,3,1,1,0,...ML.p7(0,3),...ML.p7(0,3),...ML.p7(0,5),0,0xF7]));});
 const card=new ML.Card(link,{ctx:{pending:{op:'write',what:'Write'}},settleMs:1});
 await card.reconcile();assert.deepEqual(sent.map(m=>m[7]),[0]);assert.equal(card.ctx.needsScan,true);
 await assert.rejects(card.write(new Uint8Array(35),'x'));
-const badCard={run(){throw Error('must validate first');}};await assert.rejects(LL.put(badCard,new Uint8Array(35)),/header/);
+const badCard={run(){throw Error('must validate first');}};await assert.rejects(LL.put(badCard,new Uint8Array(35)),/too short/);
+await assert.rejects(LL.put(badCard,new Uint8Array(4096).fill(7)),/not an engine file/);
+// A catalogue download that is not the catalogue's bytes is refused before anything else.
+const row={file:'formant.dse',size:shipped.length,sha256:await LL.sha256(shipped),kind:6,version:LL.checkEngine(shipped,newest).version};
+assert.deepEqual((await LL.checkAsset(shipped,row,newest)).problems,[]);
+await assert.rejects(LL.checkAsset(shipped,{...row,sha256:'0'.repeat(64)},newest),/catalogue identity/);
+await assert.rejects(LL.checkAsset(shipped,{...row,size:row.size+1},newest),/catalogue identity/);
+await assert.rejects(LL.put(badCard,shipped,newest,{file:'formant.dse',entry:{...row,sha256:'0'.repeat(64)}}),/catalogue identity/);
+assert.match((await LL.checkAsset(shipped,{...row,kind:5},newest)).problems.join(),/differs from the catalogue/);
 if(process.argv[2]) {
  const fm=new Uint8Array(fs.readFileSync(process.argv[2])), expected=process.argv[3] || '1.0.0';
  const target = expected === '1.0.0' ? legacyBuild : undefined;
  assert.equal(LL.checkEngine(fm,target).version,expected);
- if(expected === '1.0.0')assert.throws(()=>LL.checkEngine(fm),{message:upgrade});
- else assert.throws(()=>LL.checkEngine(fm,legacyBuild), {message: `CRE3 engine files require firmware ${releasePolicy.release_version} or newer.`});
- function writerRig(corrupt=false) {
-  let phase=0,job=0,got=0,size=0,crc=0;const sent=[],stage=new Uint8Array(fm.length);
+ if(expected === '1.0.0')assert.deepEqual(LL.checkEngine(fm).problems,[upgrade]);
+ else assert.ok(LL.checkEngine(fm,legacyBuild).problems.some(p=>/^This engine needs firmware build \d+ or newer\.$/.test(p)));
+ function writerRig(corrupt=false,file=fm) {
+  let phase=0,job=0,got=0,size=0,crc=0;const sent=[],stage=new Uint8Array(file.length);
   const link=new ML.Link(m=>{
    sent.push([...m]);const sub=m[7];
    if(m[6]===0x7D) {
@@ -133,7 +173,7 @@ if(process.argv[2]) {
    if(sub===0x0E){phase=1;job=1;size=ML.g7(m.subarray(16,19));crc=ML.g7(m.subarray(19,24));}
    if(sub===2){const off=ML.g7(m.subarray(8,11));for(let i=11;i<m.length-1;i+=2)stage[off+(i-11)/2]=m[i]*16+m[i+1];got=off+(m.length-12)/2;}
    if(sub===3 || sub===0x0D){phase=2;job=1;}
-   if(sub===0x0F){phase=2;job=4;size=fm.length;crc=ML.crc32(fm);}
+   if(sub===0x0F){phase=2;job=4;size=file.length;crc=ML.crc32(file);}
    if(sub===0x13){phase=2;job=2;}
    if(sub===0 && phase===2)phase=3;
    if(sub===0x7F)phase=0;
@@ -145,6 +185,10 @@ if(process.argv[2]) {
  const subs=good.sent.filter(m=>m[6]===0x10).map(m=>m[7]);
  assert.deepEqual(subs.slice(-5),[3,0,15,0,127]);
  assert.equal(good.sent.filter(m=>m[6]===0x7D).length,Math.ceil(fm.length/32));
+ for(const [name,c] of [['corrupt',changed(shipped.length-1,shipped[shipped.length-1]^1,false)],['class200',changed(24,200)],['gated',changed(6,3)]]) {
+  const w=writerRig(false,c);const done=await LL.put(w.card,c,releasePolicy.minimum_app_build,{file:name+'.dse'});
+  assert.ok(done.problems.length,name);assert.deepEqual(w.stage,c,name);
+ }
  const bad=writerRig(true);await assert.rejects(LL.put(bad.card,fm,target),/read back correctly/);
  assert.ok(!bad.sent.some(m=>m[6]===0x10 && [3,127].includes(m[7])),'bad staged readback stops before commit and END');
  assert.ok(bad.card.ctx.pending);
