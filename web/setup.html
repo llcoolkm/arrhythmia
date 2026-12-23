@@ -178,15 +178,49 @@ function count(name, data) {
         language: navigator.language, screen: `${screen.width}x${screen.height}`, name, data: { ...data, version } } }) }).catch(() => {});
   } catch { /* no count */ }
 }
-// Errors are counted as fixed codes, never as text: a card or disk name can be in the text. A new error counts as 'unknown'.
-const ERROR_CODES = [[/^The setup cannot start/, 'cannot-start'], [/no Web MIDI/, 'no-webmidi'], [/MIDI is not allowed/, 'midi-denied'],
-  [/^No unit found/, 'no-unit'], [/does not answer/, 'no-answer'], [/bootloader 4799 only/, 'bootloader'],
-  [/not the Novation firmware 2\.0\.1 file/, 'wrong-file'], [/^The unit reports build/, 'wrong-build'], [/select Install again\.$/, 'install-failed'],
-  [/It needs Arrhythmia/, 'needs-arrhythmia'], [/Download and select the Novation firmware file/, 'needs-file'], [/still waiting/, 'still-waiting'],
+// Errors are counted as fixed codes, never as text: a card or disk name can be in the text. The first match counts.
+// tests/test_web_setup_codes.mjs gives every error text of the three pages to this table: a new text needs a code here.
+/* COUNTCODES BEGIN */
+const ERROR_CODES = [
+  // the page and the connection
+  [/^The setup cannot start/, 'cannot-start'], [/no Web MIDI/, 'no-webmidi'], [/^MIDI is not allowed/, 'midi-denied'],
+  [/^No unit found/, 'no-unit'], [/^The unit does not answer/, 'no-answer'], [/^No version reply/, 'no-answer'],
+  [/^no version reply/, 'install-no-answer'], [/^Bootloader \d+: this/, 'bootloader'], [/^bootloader \d+, expected/, 'bootloader'],
+  [/MIDI port busy|owns this MIDI port/, 'port-busy'], [/was disconnected/, 'disconnected'], [/send failed/i, 'send-failed'],
+  // the file and the firmware
+  [/^This is not the Novation firmware/, 'wrong-file'], [/^The unit reports build/, 'wrong-build'], [/It needs Arrhythmia/, 'needs-arrhythmia'],
+  [/To go back, select Back/, 'needs-stock-file'], [/Download and select the Novation firmware file/, 'needs-file'],
+  // the installation, in the sequence of the job
+  [/^installed application build/, 'install-unsupported-build'], [/^the unit already runs build/, 'install-same-build'],
+  [/^refus|does not match the expected file/, 'install-refused'], [/Play was not pressed in time/, 'install-no-play'],
+  [/^HEADER: expected ack/, 'install-header'], [/: expected ack offset/, 'install-write'],
+  [/CRC MISMATCH/, 'install-crc'], [/no valid status frame after FINISH/, 'install-no-finish-reply'], [/left USB right after FINISH/, 'install-left-usb'],
+  [/did not come back within/, 'install-no-return'], [/gives no version reply yet/, 'install-no-version'],
+  [/it never left USB/, 'install-not-restarted'], [/^CRC OK, but the unit reports build/, 'install-old-build'],
+  [/ended without FINISH/, 'install-stream'], [/^closed\b|^cancelled/, 'cancelled'],
+  // the engines, the modules and the packs: the page
   [/^The modules did not load/, 'modules-not-loaded'], [/^The modules on the card cannot be read/, 'modules-unreadable'],
-  [/^Cannot download/, 'download-failed'], [/^The card cannot be read/, 'card-unreadable'], [/ did not load\. /, 'engine-not-loaded'],
-  [/^Not saved/, 'not-saved']];
+  [/^Cannot (download|get)|catalogue identity/, 'download-failed'], [/^The card cannot be read/, 'card-unreadable'], [/ did not load\. /, 'engine-not-loaded'],
+  [/^Not saved/, 'not-saved'], [/^The last card job has an unknown result/, 'job-unknown'], [/still waiting/, 'still-waiting'],
+  // the checks before a write; 'Nothing written' stands before the card job codes
+  [/^This browser cannot/, 'old-browser'], [/pack.s mapping or engine\.cfg is unknown/, 'pack-unknown'],
+  [/Nothing written|module list is incomplete|Conflict on pad|did not settle/, 'modules-conflict'],
+  [/requires? (newer )?firmware|needs? firmware build|does not run on firmware|incompatible with this firmware/, 'engine-needs-firmware'],
+  [/[Cc]atalogue|^Card-only engines/, 'bad-catalogue'], [/^CRE3 |^FM file|^Choose an engine|^Engine file/, 'invalid-file'],
+  // the answers of the unit to a card job
+  [/No microSD card/, 'no-card'], [/The unit is busy/, 'unit-busy'], [/File system error/, 'card-filesystem'], [/CRC-32 mismatch/, 'card-crc'],
+  [/did not read back|differs from the intended|expected [^ ]* ?bytes|on the card: \S+ bytes/, 'card-readback'], [/File not found on the card/, 'card-not-found'],
+  [/unit refused the file/, 'card-file-refused'], [/helper files/, 'card-helper-files'], [/module memory of the unit/, 'no-module-memory'],
+  [/no Content task|wrong state for this request|Bad (name|size|offset)/, 'card-request'],
+  [/still runs|A card job|staged/i, 'job-running'], [/no reply|No complete card scan reply|scan unavailable/, 'card-no-reply'],
+  [/scan (timed out|failed|changed)|card scan records|card name|The unit returned (ambiguous|duplicate)/, 'card-scan'], [/another job|no job any more|unknown\. Select Check status|before another write/, 'job-unknown'],
+  [/transfer (offset|state) changed|the unit has \S+ bytes/, 'card-transfer'], [/^List: /, 'card-list'], [/ failed\. | refused\. /, 'card-job-failed'],
+  [/stock firmware \(build 5706\)/, 'card-stock-firmware'], [/has no card writer/, 'card-no-writer'], [/does not know it/, 'card-unknown-build'],
+  [/^Name "|[Nn]ot a valid|does not send|^The first chunk|identity check|[Ee]ngine file|CRE3|Unknown module job|Use a custom name/, 'invalid-file'],
+  // an installation that stopped for a cause that is not above
+  [/select Install again\.$/, 'install-failed']];
 const errorCode = s => (ERROR_CODES.find(([re]) => re.test(s)) || [null, 'unknown'])[1];
+/* COUNTCODES END */
 const countProblem = (s, cls) => { if (s && (cls === 'bad' || cls === 'warn')) count('setup-error', { step: STEP_NAMES[S.step], mode: S.mode, level: cls, code: errorCode(String(s)) }); };
 // The engines the packs use after step 6, read from the card; an engine that is not in the release is 'other'.
 const usedEngines = () => [...new Set((S.snapshot?.rows || []).map(curOf).filter(v => v !== 'samples')
