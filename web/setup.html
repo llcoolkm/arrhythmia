@@ -270,7 +270,7 @@ function draw() {
   if (S.step === 4 || S.step === 5) listItems();
   for (const v of document.querySelectorAll('.ver')) v.textContent = version;
   $('connect').disabled = S.busy;
-  $('install').disabled = S.busy || !S.payload || S.fwDone || !present() || !S.bootOk;
+  $('install').disabled = S.busy || !S.payload || S.fwDone || !present() || !S.bootOk || !!S.ctx.pending;
   for (const r of document.querySelectorAll('input[name=mode]')) { r.disabled = S.busy; r.checked = r.value === S.mode; }
   $('get-arr').hidden = stockMode(); $('get-stock').hidden = !stockMode();
   $('inst-h').textContent = stockMode() ? 'Install the Novation firmware' : 'Install the firmware';
@@ -399,7 +399,9 @@ function prompt(on, ms) {
   p.style.display = 'block'; tick(); countdown = setInterval(tick, 500);
 }
 $('install').onclick = async () => {
-  if (S.busy || !S.payload) return;
+  if (S.busy || !S.payload || S.ctx.pending) return;
+  // A card step closes this session (cardSession): open it again, with the checks of Connect.
+  if (!S.crs) { await connect(false); if (!S.bootOk) return; }
   busy(true); note('');
   const run = { state: null };
   try {
